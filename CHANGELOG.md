@@ -1,0 +1,17 @@
+# Changelog
+
+## 0.4.0
+
+- Abfrageintervall (1–600 s, Standard **60 s**) ist direkt im Einrichtungs-Assistenten einstellbar.
+- Home Assistant 2026.11-kompatibel (`UpdateFailed`, `PERCENTAGE`, `entity_description`,
+  `coordinator`, `extra_state_attributes`, `has_entity_name`).
+- End-to-End-Test in einer echten HA-Instanz (`tests/test_ha_integration.py`, optional `--live`).
+- CI-Workflow, CODEOWNERS, `requirements-dev.txt`.
+
+## 0.3.0
+
+- Saubere Release-Pakete über `tools/release.py` (ohne `__pycache__`).
+- Automatische Erkennung alter Firmware (RC-103 4.14, RC-100): Zählrate, Dosis und
+  Batterie aus `DATA_BUF`, Temperatur über das `TEMP_degC`-Register.
+- Korrekte `GET_VERSION`-Analyse (längenpräfixierte Strings) und teilweise gültige
+  SFR-Batch-Antworten.
