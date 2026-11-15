@@ -4,4 +4,6 @@ __pycache__/
 .venv/
 venv/
 *.log
+.DS_Store
+dist/
 tools/data_buf.bin

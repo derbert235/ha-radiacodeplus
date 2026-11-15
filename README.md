@@ -33,10 +33,19 @@ Eine lokale Bluetooth-LE-Integration für RadiaCode-10x-Geräte (RC-100, RC-101,
 
 ## Installation
 
-### Manuell
-1. Kopiere den Ordner `custom_components/radiacodeplus` in dein Home-Assistant-`custom_components`-Verzeichnis.
-2. Starte Home Assistant neu.
-3. **Einstellungen → Geräte & Dienste → Integration hinzufügen → „RadiaCodePlus“**.
+### Manuell (empfohlen für eigene Tests)
+
+1. Erzeuge die saubere Version:
+   ```bash
+   python3 tools/release.py
+   ```
+   Das erstellt `dist/radiacodeplus-<version>.zip` (und einen Ordner) **ohne**
+   `__pycache__`, `.DS_Store` o. Ä. – genau so kann man ihn direkt kopieren.
+2. Kopiere den Ordner `radiacodeplus` aus dem ZIP in dein Home-Assistant-`custom_components`-Verzeichnis.
+   (Wenn bereits ein Ordner `radiacodeplus` dort liegt: vorher löschen,
+   insbesondere dessen `__pycache__`.)
+3. Starte Home Assistant neu.
+4. **Einstellungen → Geräte & Dienste → Integration hinzufügen → „RadiaCodePlus“**.
    Das Gerät wird meist automatisch erkannt; alternativ Adresse manuell eintragen
    (MAC-Adresse unter Linux/Windows, CoreBluetooth-UUID unter macOS).
 
@@ -51,11 +60,11 @@ Nach dem ersten Update erscheinen alle Entities unter einem gemeinsamen Gerät. 
 
 ```yaml
 - type: gauge
-  entity: sensor.radiacode_dosisrate
+  entity: sensor.radiacode_dose_rate
   min: 0
   max: 10
 - type: sensor
-  entity: sensor.radiacode_zahlrate
+  entity: sensor.radiacode_count_rate
   graph: true
 ```
 
