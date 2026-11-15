@@ -1,0 +1,31 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  protocol:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install bleak pytest
+      - run: python -m compileall -q custom_components/radiacodeplus
+      - run: python -m pytest tests/test_decoders.py tests/test_protocol_mock.py
+
+  home-assistant:
+    runs-on: ubuntu-latest
+    # End-to-end test inside a real Home Assistant instance using a simulated
+    # BLE device. Requires Home Assistant's Bluetooth stack to start, which is
+    # not always available on a CI runner, so this job is informational.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements-dev.txt
+      - run: python tests/test_ha_integration.py

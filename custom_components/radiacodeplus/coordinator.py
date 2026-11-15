@@ -61,7 +61,12 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
         self._sync_time = entry.options.get(CONF_SYNC_TIME, True)
         self._dose_unit = entry.options.get(CONF_DOSE_UNIT, DOSE_UNIT_USV)
 
-        poll_interval = int(entry.options.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL))
+        poll_interval = int(
+            entry.options.get(
+                CONF_POLL_INTERVAL,
+                entry.data.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL),
+            )
+        )
         self._spectrum_interval = int(
             entry.options.get(CONF_SPECTRUM_INTERVAL, DEFAULT_SPECTRUM_INTERVAL)
         )
@@ -103,7 +108,12 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
         """Fetch a fresh set of measurements."""
         # Apply option changes (poll interval etc.) without a full reload.
         options = self._entry.options
-        poll_interval = int(options.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL))
+        poll_interval = int(
+            options.get(
+                CONF_POLL_INTERVAL,
+                self._entry.data.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL),
+            )
+        )
         self.update_interval = timedelta(seconds=poll_interval)
         self._spectrum_interval = int(
             options.get(CONF_SPECTRUM_INTERVAL, DEFAULT_SPECTRUM_INTERVAL)

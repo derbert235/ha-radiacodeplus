@@ -6,7 +6,8 @@
         "title": "RadiaCode connect",
         "description": "A RadiaCode radiation detector ({name}) was found via Bluetooth. Confirm to connect.",
         "data": {
-          "name": "Device name"
+          "name": "Device name",
+          "poll_interval": "Poll interval (seconds)"
         }
       },
       "user": {
@@ -14,7 +15,8 @@
         "description": "Enter the Bluetooth address of your RadiaCode device (MAC address on Linux/Windows, CoreBluetooth UUID on macOS). Make sure the device is switched on. Currently discovered: {known_devices}",
         "data": {
           "address": "Bluetooth address",
-          "name": "Device name (optional)"
+          "name": "Device name (optional)",
+          "poll_interval": "Poll interval (seconds)"
         }
       }
     },

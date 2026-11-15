@@ -1,14 +1,14 @@
 {
   "domain": "radiacodeplus",
   "name": "RadiaCodePlus",
-  "codeowners": [],
+  "codeowners": ["@derbert235"],
   "config_flow": true,
   "dependencies": ["bluetooth"],
   "after_dependencies": ["bluetooth_adapters"],
-  "documentation": "https://github.com/saschabenker1/ha-radiacodeplus",
+  "documentation": "https://github.com/derbert235/ha-radiacodeplus",
   "iot_class": "local_polling",
   "requirements": ["bleak>=0.21.0"],
-  "version": "0.3.0",
+  "version": "0.4.0",
   "connectivity": ["bluetooth"],
   "bluetooth": [
     {

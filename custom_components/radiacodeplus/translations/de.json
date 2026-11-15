@@ -6,7 +6,8 @@
         "title": "RadiaCode verbinden",
         "description": "Ein RadiaCode-Strahlungsmessgerät ({name}) wurde per Bluetooth gefunden. Bestätige, um zu verbinden.",
         "data": {
-          "name": "Gerätename"
+          "name": "Gerätename",
+          "poll_interval": "Abfrageintervall (Sekunden)"
         }
       },
       "user": {
@@ -14,7 +15,8 @@
         "description": "Gib die Bluetooth-Adresse deines RadiaCode-Geräts ein (MAC-Adresse unter Linux/Windows, CoreBluetooth-UUID unter macOS). Das Gerät muss eingeschaltet sein. Aktuell gefunden: {known_devices}",
         "data": {
           "address": "Bluetooth-Adresse",
-          "name": "Gerätename (optional)"
+          "name": "Gerätename (optional)",
+          "poll_interval": "Abfrageintervall (Sekunden)"
         }
       }
     },

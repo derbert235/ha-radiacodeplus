@@ -21,7 +21,7 @@ Eine lokale Bluetooth-LE-Integration für RadiaCode-10x-Geräte (RC-100, RC-101,
 | Button: Spektrum zurücksetzen | Setzt den Spektrumspeicher zurück |
 
 - **Automatische Bluetooth-Entdeckung** über Home Assistants Bluetooth-Stack – funktioniert auch mit **ESPHome-Bluetooth-Proxies** (Bluetooth Proxies).
-- Konfigurierbares Abfrageintervall (Standard: 5 s), Spektrum- und Battery-Intervall.
+- **Abfrageintervall beim Einrichten einstellbar** (Standard: **60 Sekunden**), später unter *Integration → Optionen* änderbar; ebenso Spektrum- und Battery-Intervall.
 - Optional: Geräteuhr beim Verbinden auf HA-Zeit setzen (nützlich, wenn die RadiaCode-App die Uhr auf UTC gesetzt hat).
 - Unterstützt **aktuelle Firmware (≥ 4.8)** mit direkten Realtime-Registern **und ältere Firmware** (z. B. RC-103 mit 4.14 oder RC-100) über die `DATA_BUF`-Records – die Integration erkennt das automatisch und nutzt Temperatur-Register, soweit vorhanden.
 
@@ -51,7 +51,7 @@ Eine lokale Bluetooth-LE-Integration für RadiaCode-10x-Geräte (RC-100, RC-101,
 
 ### HACS
 1. HACS → Integrationen → ⋮ → **Custom Repository** hinzufügen:
-   `https://github.com/saschabenker1/ha-radiacodeplus`
+   `https://github.com/derbert235/ha-radiacodeplus`
 2. „RadiaCodePlus“ installieren, HA neu starten.
 
 ## Entities im Überblick
@@ -79,6 +79,25 @@ Beispiel für die Peak-Energie:
 {{ state_attr('sensor.lab_rc_103_spectrum_total_counts', 'peak_energy_keV') }} keV
 ```
 
+## Entwicklung & GitHub
+
+Repository: **https://github.com/derbert235/ha-radiacodeplus**
+
+```bash
+git clone https://github.com/derbert235/ha-radiacodeplus.git
+cd ha-radiacodeplus
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+
+python -m pytest tests                        # Decoder + Protokolltests
+python tests/test_ha_integration.py           # Integration in einer echten HA-Instanz
+python tests/test_ha_integration.py --live    # mit echtem, eingeschaltetem Gerät
+python tools/release.py                       # saubere ZIP für custom_components
+```
+
+Der Ordner `dist/radiacodeplus-<version>.zip` enthält genau die Dateien, die in
+`custom_components/` kopiert werden (ohne `__pycache__`).
+
 ## Live-Test ohne Home Assistant
 
 Zum Debuggen (direkt vom Rechner, benötigt `bleak`):
@@ -87,21 +106,8 @@ Zum Debuggen (direkt vom Rechner, benötigt `bleak`):
 pip install bleak
 python3 tools/radiacode_test.py                       # scannt automatisch
 python3 tools/radiacode_test.py --address AA:BB:CC:DD:EE:FF
+python3 tools/debug_raw.py                            # Rohprotokoll mitschneiden
 ```
-
-## Tests
-
-```bash
-python3 tests/test_decoders.py            # Decoder der DATA_BUF-/Spektrum-Formate
-python3 tests/test_protocol_mock.py       # Protokoll gegen ein simuliertes Gerät
-python3 tests/test_ha_integration.py      # komplette Integration in einer echten HA-Instanz
-python3 -m pytest tests                   # alles auf einmal
-```
-
-Der HA-Test installiert keine Pakete, benötigt aber eine installierte
-Home-Assistant-Version (`pip install homeassistant`). Er legt die temporäre
-Konfigurationsdirectory `.ha-test/` an und verbindet sich mit einem simulierten
-RadiaCode-Gerät (keine Hardware nötig).
 
 ## Fehlerbehebung
 
@@ -114,8 +120,10 @@ RadiaCode-Gerät (keine Hardware nötig).
 
 Details in [docs/PROTOCOL.md](docs/PROTOCOL.md). Kurz: Alle RadiaCode-Geräte senden denselben Service (`e63215e5-…`) mit zwei Characteriken (Schreiben/Benachrichtigen). Befehle sind little-endian: `<uint32 Länge><uint16 Kommando><uint8 0><uint8 Sequenz><Argumente>`, Antworten kommen als Notify-Fragmente (max. 18 Bytes/Stück) mit Längepräfix. Messwerte kommen aus den Registern `CPS` (0x8020), `DR_uR_h` (0x8021), `DS_uR` (0x8022), `TEMP_degC` (0x8024) bzw. auf älteren Firmware-Versionen aus `DATA_BUF` (VS 0x0100).
 
-## Credits & Lizenz
+## Entwickler & Credits
 
+- **Entwickler / Maintainer:** [@derbert235](https://github.com/derbert235)
+- **Protokoll- und Code-Entwicklung:** Qwen3.8-Flash-Next Q2_0 (Strata)
 - Protokollwissen basiert auf der Community-Reverse-Engineering-Arbeit rund um die [radiacode Python-Bibliothek](https://github.com/cdump/radiacode) und die HA-Community-Integrationen.
 - Lizenz: MIT.
 

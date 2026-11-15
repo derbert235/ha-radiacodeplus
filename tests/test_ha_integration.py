@@ -14,6 +14,7 @@ import re
 import shutil
 import sys
 import unicodedata
+from datetime import timedelta
 from pathlib import Path
 
 BASE = Path(__file__).parent.parent
@@ -77,7 +78,9 @@ def find_real_device(hass) -> object | None:
 
 async def main() -> None:
     live = "--live" in sys.argv
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    if CONFIG_DIR.exists():
+        shutil.rmtree(CONFIG_DIR)
+    CONFIG_DIR.mkdir(parents=True)
     (CONFIG_DIR / "configuration.yaml").write_text(
         "bluetooth:\n" if live else "default: {}\n", encoding="utf-8"
     )
@@ -151,11 +154,16 @@ async def main() -> None:
     check(result["type"] == "form" and result["step_id"] == "user", "user step shows form")
 
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"address": address, "name": name}
+        result["flow_id"],
+        {"address": address, "name": name, "poll_interval": 15},
     )
     check(result["type"] == "create_entry", f"manual flow created entry ({result['type']})")
 
     entry = hass.config_entries.async_entries("radiacodeplus")[0]
+    check(
+        entry.data.get("poll_interval") == 15,
+        f"poll interval from the setup form stored ({entry.data.get('poll_interval')})",
+    )
 
     for _ in range(10):
         if entry.state == ConfigEntryState.LOADED:
@@ -201,7 +209,14 @@ async def main() -> None:
             f"{entity_id} = {expected_state} ({expected_unit})",
         )
 
-    # 4. Options flow: switch the dose unit and check the sensor follows
+    # 4. Poll interval from the setup form is used by the coordinator
+    coordinator = hass.data["radiacodeplus"][entry.entry_id]
+    check(
+        coordinator.update_interval == timedelta(seconds=15),
+        f"poll interval applied ({coordinator.update_interval})",
+    )
+
+    # 5. Options flow: switch the dose unit and check the sensor follows
     result = await hass.config_entries.options.async_init(entry.entry_id)
     check(result["type"] == "form" and result["step_id"] == "init", "options flow shows form")
     result = await hass.config_entries.options.async_configure(
@@ -210,8 +225,8 @@ async def main() -> None:
     )
     check(result["type"] == "create_entry", f"options saved ({result['type']})")
     print(f"     entry options now: {dict(entry.options)}")
-    await asyncio.sleep(8)
-    coordinator = hass.data["radiacodeplus"][entry.entry_id]
+    await coordinator.async_request_refresh()
+    await asyncio.sleep(2)
     print(
         f"     coordinator: interval={coordinator.update_interval} "
         f"last_success={coordinator.last_update_success} dose_unit={coordinator.dose_unit}"
@@ -226,7 +241,7 @@ async def main() -> None:
             f"dose unit option applied (state={dose_state and dose_state.state})",
         )
 
-    # 5. Device registry
+    # 6. Device registry
     devices = [
         device
         for device in hass.data[dr.DATA_REGISTRY].async_get_devices(
@@ -238,7 +253,7 @@ async def main() -> None:
         device = devices[0]
         print(f"     device: {device.name} model={device.model} sw={device.sw_version}")
 
-    # 6. Spectrum details
+    # 7. Spectrum details
     spectrum_state = hass.states.get(f"sensor.{slug}_spectrum_total_counts")
     check(
         spectrum_state is not None and "channels" in spectrum_state.attributes,
@@ -246,7 +261,7 @@ async def main() -> None:
     )
     print(f"     spectrum attributes: {spectrum_state.attributes if spectrum_state else None}")
 
-    # 7. Buttons can be pressed
+    # 8. Buttons can be pressed
     for entity_id in (
         f"button.{slug}_reset_accumulated_dose",
         f"button.{slug}_reset_spectrum",

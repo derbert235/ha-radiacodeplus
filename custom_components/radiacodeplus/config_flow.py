@@ -48,6 +48,9 @@ _MANUAL_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_ADDRESS): str,
         vol.Optional(CONF_NAME, default=""): str,
+        vol.Optional(CONF_POLL_INTERVAL, default=DEFAULT_POLL_INTERVAL): vol.All(
+            vol.Coerce(int), vol.Range(min=MIN_POLL_INTERVAL, max=MAX_POLL_INTERVAL)
+        ),
     }
 )
 
@@ -94,6 +97,7 @@ class RadiaCodePlusConfigFlow(ConfigFlow, domain=DOMAIN):
             return self._create_entry(
                 address=self._discovery_address,
                 name=user_input.get(CONF_NAME) or self._discovery_name,
+                poll_interval=user_input.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL),
             )
 
         return self.async_show_form(
@@ -101,6 +105,12 @@ class RadiaCodePlusConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema(
                 {
                     vol.Optional(CONF_NAME, default=self._discovery_name): str,
+                    vol.Optional(
+                        CONF_POLL_INTERVAL, default=DEFAULT_POLL_INTERVAL
+                    ): vol.All(
+                        vol.Coerce(int),
+                        vol.Range(min=MIN_POLL_INTERVAL, max=MAX_POLL_INTERVAL),
+                    ),
                 }
             ),
             description_placeholders={"name": self._discovery_name},
@@ -115,6 +125,7 @@ class RadiaCodePlusConfigFlow(ConfigFlow, domain=DOMAIN):
             return self._create_entry(
                 address=address,
                 name=user_input.get(CONF_NAME) or "RadiaCode",
+                poll_interval=user_input.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL),
             )
 
         already_known = [
@@ -146,12 +157,13 @@ class RadiaCodePlusConfigFlow(ConfigFlow, domain=DOMAIN):
             for entry in self.hass.config_entries.async_entries(DOMAIN)
         ]
 
-    def _create_entry(self, address: str, name: str) -> ConfigFlowResult:
+    def _create_entry(self, address: str, name: str, poll_interval: int) -> ConfigFlowResult:
         return self.async_create_entry(
             title=name,
             data={
                 CONF_ADDRESS: address,
                 CONF_NAME: name,
+                CONF_POLL_INTERVAL: poll_interval,
             },
         )
 
@@ -164,7 +176,7 @@ class RadiaCodePlusOptionsFlow(OptionsFlowWithConfigEntry):
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
 
-        current = self.config_entry.options
+        current = {**self.config_entry.data, **self.config_entry.options}
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
