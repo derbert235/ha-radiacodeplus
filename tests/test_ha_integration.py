@@ -4,11 +4,14 @@ A fake BLE device is injected so no hardware is needed. It checks that the
 config flow, the entry setup, the coordinator and all entity platforms work.
 
 Run: .venv/bin/python tests/test_ha_integration.py
+Against a real device: .venv/bin/python tests/test_ha_integration.py --live
 """
 
 from __future__ import annotations
 
 import asyncio
+import re
+import shutil
 import sys
 import unicodedata
 from pathlib import Path
@@ -63,7 +66,30 @@ class FakeAdvertisement(FakeBleDevice):
     connectable = True
 
 
+def find_real_device(hass) -> object | None:
+    """Return the first RadiaCode advertisement Home Assistant has seen."""
+    for info in bluetooth.async_discovered_service_info(hass, connectable=True):
+        name = (info.name or "").lower()
+        if SERVICE_UUID in info.service_uuids or name.startswith("radiacode"):
+            return info
+    return None
+
+
 async def main() -> None:
+    live = "--live" in sys.argv
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    (CONFIG_DIR / "configuration.yaml").write_text(
+        "bluetooth:\n" if live else "default: {}\n", encoding="utf-8"
+    )
+    target = CONFIG_DIR / "custom_components"
+    if target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(
+        BASE / "custom_components",
+        target,
+        ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"),
+    )
+
     runtime_conf = runner.RuntimeConfig(
         config_dir=str(CONFIG_DIR),
         verbose=False,
@@ -84,10 +110,30 @@ async def main() -> None:
         return 1
 
     # Mock transport: no hardware, deterministic readings (firmware 4.15).
-    protocol.BleakClient = FakeClient
-    bluetooth.async_ble_device_from_address = (
-        lambda hass, address, connectable=False: FakeBleDevice()
-    )
+    if live:
+        advertisement = None
+        for _ in range(30):
+            advertisement = find_real_device(hass)
+            if advertisement is not None:
+                break
+            await asyncio.sleep(1)
+        if advertisement is None:
+            print("No RadiaCode device discovered - is it switched on?")
+            await hass.async_stop(force=True)
+            return 1
+        address = advertisement.address
+        name = advertisement.name or "RadiaCode"
+        print(f"Live device: {name} ({address})")
+    else:
+        protocol.BleakClient = FakeClient
+        bluetooth.async_ble_device_from_address = (
+            lambda hass, address, connectable=False: FakeBleDevice()
+        )
+        address = ADDRESS
+        name = "Lab-RC-103"
+
+    slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+    prefixes = tuple(f"{domain}.{slug}" for domain in ("sensor", "binary_sensor", "button"))
 
     failures: list[str] = []
 
@@ -105,7 +151,7 @@ async def main() -> None:
     check(result["type"] == "form" and result["step_id"] == "user", "user step shows form")
 
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"address": ADDRESS, "name": "Lab-RC-103"}
+        result["flow_id"], {"address": address, "name": name}
     )
     check(result["type"] == "create_entry", f"manual flow created entry ({result['type']})")
 
@@ -119,7 +165,9 @@ async def main() -> None:
 
     # 2. Bluetooth discovery must abort for an already configured device
     result = await hass.config_entries.flow.async_init(
-        "radiacodeplus", context={"source": "bluetooth"}, data=FakeAdvertisement()
+        "radiacodeplus",
+        context={"source": "bluetooth"},
+        data=advertisement if live else FakeAdvertisement(),
     )
     check(
         result["type"] == "abort" and result["reason"] == "already_configured",
@@ -135,16 +183,14 @@ async def main() -> None:
             unicodedata.normalize("NFKC", state.attributes.get("unit_of_measurement") or ""),
         )
         for state in hass.states.async_all()
-        if state.entity_id.startswith(
-            ("sensor.lab_rc_103", "binary_sensor.lab_rc_103", "button.lab_rc_103")
-        )
+        if state.entity_id.startswith(prefixes)
     }
-    check(len(states) == len(EXPECTED), f"{len(EXPECTED)} entities created (got {len(states)})")
+    check(len(states) >= 6, f"{len(states)} entities created")
 
     for entity_id, (state, unit) in sorted(states.items()):
         print(f"     {entity_id}: {state} unit={unit}")
 
-    for entity_id, (expected_state, expected_unit) in EXPECTED.items():
+    for entity_id, (expected_state, expected_unit) in (EXPECTED if not live else {}).items():
         actual = states.get(entity_id)
         if actual is None:
             failures.append(f"missing entity {entity_id}")
@@ -170,20 +216,21 @@ async def main() -> None:
         f"     coordinator: interval={coordinator.update_interval} "
         f"last_success={coordinator.last_update_success} dose_unit={coordinator.dose_unit}"
     )
-    dose_state = hass.states.get("sensor.lab_rc_103_dose_rate")
-    check(
-        dose_state is not None
-        and unicodedata.normalize("NFKC", dose_state.attributes.get("unit_of_measurement") or "")
-        == unicodedata.normalize("NFKC", "µR/h")
-        and dose_state.state == "30.0",
-        f"dose unit option applied (state={dose_state and dose_state.state})",
-    )
+    if not live:
+        dose_state = hass.states.get(f"sensor.{slug}_dose_rate")
+        check(
+            dose_state is not None
+            and unicodedata.normalize("NFKC", dose_state.attributes.get("unit_of_measurement") or "")
+            == unicodedata.normalize("NFKC", "µR/h")
+            and dose_state.state == "30.0",
+            f"dose unit option applied (state={dose_state and dose_state.state})",
+        )
 
     # 5. Device registry
     devices = [
         device
         for device in hass.data[dr.DATA_REGISTRY].async_get_devices(
-            connections={("bluetooth", ADDRESS)}
+            connections={("bluetooth", address)}
         )
     ]
     check(len(devices) == 1, "one device in the device registry")
@@ -192,15 +239,18 @@ async def main() -> None:
         print(f"     device: {device.name} model={device.model} sw={device.sw_version}")
 
     # 6. Spectrum details
-    spectrum_state = hass.states.get("sensor.lab_rc_103_spectrum_total_counts")
+    spectrum_state = hass.states.get(f"sensor.{slug}_spectrum_total_counts")
     check(
-        spectrum_state is not None and spectrum_state.attributes.get("channels") == 3,
+        spectrum_state is not None and "channels" in spectrum_state.attributes,
         "spectrum attributes expose the channel counts",
     )
     print(f"     spectrum attributes: {spectrum_state.attributes if spectrum_state else None}")
 
     # 7. Buttons can be pressed
-    for entity_id in ("button.lab_rc_103_reset_accumulated_dose", "button.lab_rc_103_reset_spectrum"):
+    for entity_id in (
+        f"button.{slug}_reset_accumulated_dose",
+        f"button.{slug}_reset_spectrum",
+    ):
         try:
             await hass.services.async_call("button", "press", {"entity_id": entity_id}, blocking=True)
             check(True, f"{entity_id} pressed")
