@@ -1,0 +1,23 @@
+{
+  "domain": "radiacodeplus",
+  "name": "RadiaCodePlus",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": ["bluetooth"],
+  "after_dependencies": ["bluetooth_adapters"],
+  "documentation": "https://github.com/saschabenker1/ha-radiacodeplus",
+  "iot_class": "local_polling",
+  "requirements": ["bleak>=0.21.0"],
+  "version": "1.0.0",
+  "connectivity": ["bluetooth"],
+  "bluetooth": [
+    {
+      "service_uuid": "e63215e5-7003-49d8-96b0-b024798fb901",
+      "connectable": true
+    },
+    {
+      "local_name": "RadiaCode",
+      "connectable": true
+    }
+  ]
+}

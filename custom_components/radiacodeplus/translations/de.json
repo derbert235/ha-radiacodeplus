@@ -1,0 +1,60 @@
+{
+  "title": "RadiaCodePlus",
+  "config": {
+    "step": {
+      "confirm": {
+        "title": "RadiaCode verbinden",
+        "description": "Ein RadiaCode-Strahlungsmessgerät ({name}) wurde per Bluetooth gefunden. Bestätige, um zu verbinden.",
+        "data": {
+          "name": "Gerätename"
+        }
+      },
+      "user": {
+        "title": "RadiaCode-Gerät hinzufügen",
+        "description": "Gib die Bluetooth-Adresse deines RadiaCode-Geräts ein (MAC-Adresse unter Linux/Windows, CoreBluetooth-UUID unter macOS). Das Gerät muss eingeschaltet sein. Aktuell gefunden: {known_devices}",
+        "data": {
+          "address": "Bluetooth-Adresse",
+          "name": "Gerätename (optional)"
+        }
+      }
+    },
+    "error": {
+      "device_not_found": "Das Gerät konnte nicht erreicht werden. Stelle sicher, dass es eingeschaltet und in Reichweite ist."
+    },
+    "abort": {
+      "already_configured": "Dieses Gerät ist bereits konfiguriert."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "RadiaCodePlus-Optionen",
+        "data": {
+          "poll_interval": "Abfrageintervall (Sekunden)",
+          "spectrum_interval": "Spektrum-Aktualisierungsintervall (Sekunden)",
+          "battery_interval": "Battery-Aktualisierungsintervall (Sekunden)",
+          "dose_unit": "Dosis-Einheit",
+          "sync_time": "Geräteuhr beim Verbinden auf die Home-Assistant-Zeit setzen"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "count_rate": { "name": "Zählrate" },
+      "dose_rate": { "name": "Dosisrate" },
+      "accumulated_dose": { "name": "Akkumulierte Dosis" },
+      "battery": { "name": "Batterie" },
+      "temperature": { "name": "Gerätetemperatur" },
+      "spectrum": { "name": "Spektrum Gesamtkennzahlen" }
+    },
+    "binary_sensor": {
+      "alarm_level_1": { "name": "Alarm Stufe 1" },
+      "alarm_level_2": { "name": "Alarm Stufe 2" }
+    },
+    "button": {
+      "reset_dose": { "name": "Akkumulierte Dosis zurücksetzen" },
+      "reset_spectrum": { "name": "Spektrum zurücksetzen" }
+    }
+  }
+}

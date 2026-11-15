@@ -1,0 +1,106 @@
+# RadiaCodePlus – Home Assistant Integration für RadiaCode-Strahlungsmessgeräte
+
+Eine lokale Bluetooth-LE-Integration für RadiaCode-10x-Geräte (RC-100, RC-101, RC-102, RC-103, RC-106, RC-110 …) direkt in Home Assistant – ohne Cloud, ohne App.
+
+**Sprache:** Deutsch (README) · EN (English section below)
+
+---
+
+## Funktionen
+
+| Entität | Beschreibung |
+|---|---|
+| Sensor: Zählrate | Counts per Second (CPS) |
+| Sensor: Dosisrate | µSv/h oder µR/h (einstellbar) |
+| Sensor: Akkumulierte Dosis | Seit letzte Reset |
+| Sensor: Batterie | Ladestand in % |
+| Sensor: Gerätetemperatur | °C |
+| Sensor: Spektrum | Gesamte Counts + Attribute: 128-Kanal-Zählungen, Peak-Kanal/-Energie (keV), Live-Zeit |
+| Binary-Sensor: Alarm Stufe 1/2 | Vergleicht Messwerte mit den am Gerät konfigurierten Schwellwerten |
+| Button: Dosis zurücksetzen | Setzt den Akkumulationszähler des Geräts zurück |
+| Button: Spektrum zurücksetzen | Setzt den Spektrumspeicher zurück |
+
+- **Automatische Bluetooth-Entdeckung** über Home Assistants Bluetooth-Stack – funktioniert auch mit **ESPHome-Bluetooth-Proxies** (Bluetooth Proxies).
+- Konfigurierbares Abfrageintervall (Standard: 5 s), Spektrum- und Battery-Intervall.
+- Optional: Geräteuhr beim Verbinden auf HA-Zeit setzen (nützlich, wenn die RadiaCode-App die Uhr auf UTC gesetzt hat).
+- Unterstützt **aktuelle Firmware (≥ 4.8)** mit direkten Realtime-Registern **und ältere Firmware** (z. B. RC-103 mit 4.14 oder RC-100) über die `DATA_BUF`-Records – die Integration erkennt das automatisch und nutzt Temperatur-Register, soweit vorhanden.
+
+## Voraussetzungen
+
+- Home Assistant ≥ 2024.6
+- Bluetooth-Adapter am HA-Host **oder** ESPHome-Bluetooth-Proxy
+- RadiaCode-Gerät eingeschaltet (Gerät benötigt kein Passwort / Pairing)
+
+## Installation
+
+### Manuell
+1. Kopiere den Ordner `custom_components/radiacodeplus` in dein Home-Assistant-`custom_components`-Verzeichnis.
+2. Starte Home Assistant neu.
+3. **Einstellungen → Geräte & Dienste → Integration hinzufügen → „RadiaCodePlus“**.
+   Das Gerät wird meist automatisch erkannt; alternativ Adresse manuell eintragen
+   (MAC-Adresse unter Linux/Windows, CoreBluetooth-UUID unter macOS).
+
+### HACS
+1. HACS → Integrationen → ⋮ → **Custom Repository** hinzufügen:
+   `https://github.com/saschabenker1/ha-radiacodeplus`
+2. „RadiaCodePlus“ installieren, HA neu starten.
+
+## Entities im Überblick
+
+Nach dem ersten Update erscheinen alle Entities unter einem gemeinsamen Gerät. Die Spektrum-Entity liefert das vollständige 128-Kanal-Spektrum als Attribut `counts` – ideal für Dashboards oder Automationen:
+
+```yaml
+- type: gauge
+  entity: sensor.radiacode_dosisrate
+  min: 0
+  max: 10
+- type: sensor
+  entity: sensor.radiacode_zahlrate
+  graph: true
+```
+
+Beispiel für die Peak-Energie:
+```yaml
+{{ state_attr('sensor.radiacode_spectrum', 'peak_energy_keV') }} keV
+```
+
+## Live-Test ohne Home Assistant
+
+Zum Debuggen (direkt vom Rechner, benötigt `bleak`):
+
+```bash
+pip install bleak
+python3 tools/radiacode_test.py                       # scannt automatisch
+python3 tools/radiacode_test.py --address AA:BB:CC:DD:EE:FF
+```
+
+## Unit-Tests
+
+```bash
+python3 tests/test_decoders.py
+# oder: pytest tests/test_decoders.py
+```
+
+## Fehlerbehebung
+
+- **Gerät wird nicht gefunden:** Bluetooth-Adapter vorhanden? Gerät eingeschaltet? Bei ESPHome-Proxies sicherstellen, dass der Proxy aktiv gescannt wird.
+- **Dosisrate unplausibly hoch/niedrig:** Das Gerät speichert intern µR. 100 µR = 1 µSv. In den Optionen die Einheit umstellen.
+- **Verbindung bricht ab:** BLE ist empfindlich; die Integration trennt und verbindet automatisch. Reichweite/Interferenzen prüfen.
+- **Firmware zu alt (< 4.8):** Dann werden Zählrate, Dosis und Batterie aus `DATA_BUF` gelesen (getestet mit RC-103, Firmware 4.14); die Alarm-Sensoren erscheinen nur, wenn die Alarm-Register im Gerät vorhanden sind.
+
+## Protokoll (Kurzfassung)
+
+Details in [docs/PROTOCOL.md](docs/PROTOCOL.md). Kurz: Alle RadiaCode-Geräte senden denselben Service (`e63215e5-…`) mit zwei Characteriken (Schreiben/Benachrichtigen). Befehle sind little-endian: `<uint32 Länge><uint16 Kommando><uint8 0><uint8 Sequenz><Argumente>`, Antworten kommen als Notify-Fragmente (max. 18 Bytes/Stück) mit Längepräfix. Messwerte kommen aus den Registern `CPS` (0x8020), `DR_uR_h` (0x8021), `DS_uR` (0x8022), `TEMP_degC` (0x8024) bzw. auf älteren Firmware-Versionen aus `DATA_BUF` (VS 0x0100).
+
+## Credits & Lizenz
+
+- Protokollwissen basiert auf der Community-Reverse-Engineering-Arbeit rund um die [radiacode Python-Bibliothek](https://github.com/cdump/radiacode) und die HA-Community-Integrationen.
+- Lizenz: MIT.
+
+**Sicherheitshinweis:** Diese Integration ist für Mess- und Anzeigezwecke gedacht. Sie ist kein zertifiziertes Strahlungsmonitoring; verlässliche Strahlungsmessungen erfordern geeignete, kalibrierte Geräte.
+
+---
+
+## English (short)
+
+RadiaCodePlus reads RadiaCode-10x Geiger counters/spectrometers (RC-100, RC-101, RC-103, …) over Bluetooth LE using Home Assistant's native Bluetooth stack (ESPHome proxies supported). It exposes count rate (CPS), dose rate (µSv/h), accumulated dose, battery, temperature, a spectrum sensor (128 channels as attribute) and alarm binary sensors, plus reset buttons. Modern firmware (≥ 4.8) uses real-time registers; older firmware (e.g. RC-100) is auto-detected and read via the buffered record stream.

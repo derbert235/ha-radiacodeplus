@@ -1,0 +1,6 @@
+{
+  "name": "RadiaCodePlus",
+  "integration_type": "device",
+  "ha_version": "2024.6.0",
+  "render_onboarding": true
+}

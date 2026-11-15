@@ -1,0 +1,60 @@
+{
+  "title": "RadiaCodePlus",
+  "config": {
+    "step": {
+      "confirm": {
+        "title": "RadiaCode connect",
+        "description": "A RadiaCode radiation detector ({name}) was found via Bluetooth. Confirm to connect.",
+        "data": {
+          "name": "Device name"
+        }
+      },
+      "user": {
+        "title": "Add a RadiaCode device",
+        "description": "Enter the Bluetooth address of your RadiaCode device (MAC address on Linux/Windows, CoreBluetooth UUID on macOS). Make sure the device is switched on. Currently discovered: {known_devices}",
+        "data": {
+          "address": "Bluetooth address",
+          "name": "Device name (optional)"
+        }
+      }
+    },
+    "error": {
+      "device_not_found": "The device could not be reached. Make sure it is powered on and in range."
+    },
+    "abort": {
+      "already_configured": "This device is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "RadiaCodePlus options",
+        "data": {
+          "poll_interval": "Poll interval (seconds)",
+          "spectrum_interval": "Spectrum update interval (seconds)",
+          "battery_interval": "Battery update interval (seconds)",
+          "dose_unit": "Dose unit",
+          "sync_time": "Set device clock to Home Assistant time on connect"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "count_rate": { "name": "Count rate" },
+      "dose_rate": { "name": "Dose rate" },
+      "accumulated_dose": { "name": "Accumulated dose" },
+      "battery": { "name": "Battery" },
+      "temperature": { "name": "Device temperature" },
+      "spectrum": { "name": "Spectrum total counts" }
+    },
+    "binary_sensor": {
+      "alarm_level_1": { "name": "Alarm level 1" },
+      "alarm_level_2": { "name": "Alarm level 2" }
+    },
+    "button": {
+      "reset_dose": { "name": "Reset accumulated dose" },
+      "reset_spectrum": { "name": "Reset spectrum" }
+    }
+  }
+}

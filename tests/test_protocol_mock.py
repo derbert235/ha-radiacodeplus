@@ -1,0 +1,242 @@
+"""Mock-End-to-End test of the RadiaCodePlus protocol layer.
+
+Simulates a device that echoes requests and returns canned responses,
+covering: framing, chunking, virtual strings, SFR batch reads with partial
+validity flags, spectrum, DATA_BUF and firmware-generation detection.
+
+Run: python3 tests/test_protocol_mock.py
+"""
+
+from __future__ import annotations
+
+import asyncio
+import importlib
+import struct
+import sys
+import types
+from pathlib import Path
+
+_PKG = "radiacodeplus_standalone"
+_pkg_dir = Path(__file__).parent.parent / "custom_components" / "radiacodeplus"
+_pkg_module = types.ModuleType(_PKG)
+_pkg_module.__path__ = [str(_pkg_dir)]
+sys.modules[_PKG] = _pkg_module
+
+protocol = importlib.import_module(f"{_PKG}.protocol")
+const = importlib.import_module(f"{_PKG}.const")
+
+CONFIG_TEXT = "Model=RC-100\nSpecFormatVersion=0\n"
+SPECTRUM_DATA = struct.pack("<Ifff", 60, 1.0, 2.0, 0.0) + struct.pack("<3I", 7, 42, 5)
+
+# Current DATA_BUF record layout (verified on RC-103 firmware 4.14):
+# RealTimeData (gid 0), raw sample block (eid 1), DoseCounter (gid 4).
+DATA_BUF_BUF = (
+    struct.pack("<BBBi", 1, 0, 0, 0) + struct.pack("<ffHHHB", 2.1, 3.0e-5, 5, 7, 0, 0)
+    + struct.pack("<BBBi", 2, 1, 1, 10) + struct.pack("<HI", 1, 50) + struct.pack("<Q", 1)
+    + struct.pack("<BBBi", 3, 0, 4, 20) + struct.pack("<IH", 1234, 0)
+    + struct.pack("<BBBi", 4, 0, 3, 30) + struct.pack("<IfHHH", 3600, 1.08e-4, 2250, 9500, 0)
+)
+
+FULL_REGISTERS = {
+    const.VSFR_CPS: 10,
+    const.VSFR_DR_uR_h: 30,
+    const.VSFR_DS_uR: 1000,
+    const.VSFR_TEMP_degC: struct.unpack("<I", struct.pack("<f", 21.5))[0],
+    const.VSFR_CR_LEV1_cp10s: 50,
+    const.VSFR_CR_LEV2_cp10s: 200,
+    const.VSFR_DR_LEV1_uR_h: 1000,
+    const.VSFR_DR_LEV2_uR_h: 5000,
+    const.VSFR_CR_UNITS: 0,
+}
+
+# RC-103 firmware 4.14: only the temperature register exists.
+TEMP_ONLY_REGISTERS = {
+    const.VSFR_TEMP_degC: struct.unpack("<I", struct.pack("<f", 23.16))[0],
+}
+
+# Firmware 3.x (RC-100): no VSFR registers at all.
+NO_REGISTERS: dict[int, int] = {}
+
+
+class FakeClient:
+    """Minimal stand-in for BleakClient."""
+
+    def __init__(self, device=None, registers=None, firmware=None):
+        if registers is None:
+            registers = getattr(device, "registers", FULL_REGISTERS)
+        if firmware is None:
+            firmware = getattr(device, "firmware", (4, 15))
+        self.registers = registers
+        self.firmware = firmware  # (major, minor)
+        self._handler = None
+        self._req_buf = b""
+
+    def is_connected(self) -> bool:
+        return True
+
+    async def connect(self) -> None:
+        pass
+
+    async def disconnect(self) -> None:
+        pass
+
+    async def start_notify(self, _uuid, handler) -> None:
+        self._handler = handler
+
+    async def stop_notify(self, _uuid) -> None:
+        pass
+
+    async def write_gatt_char(self, _uuid, data, response=False) -> None:
+        self._req_buf += bytes(data)
+        total = 4 + int.from_bytes(self._req_buf[:4], "little")
+        if len(self._req_buf) < total:
+            return
+        request = self._req_buf[:total]
+        self._req_buf = self._req_buf[total:]
+        header = request[4:8]
+        args = request[8:]
+        command = int.from_bytes(header[:2], "little")
+        payload = self._respond(command, args)
+        framed = struct.pack("<I", len(header + payload)) + header + payload
+        for i in range(0, len(framed), 18):
+            self._handler(None, framed[i : i + 18])
+
+    def _respond(self, command: int, args: bytes) -> bytes:
+        if command == const.CMD_SET_EXCHANGE or command == const.CMD_SET_TIME:
+            return b""
+
+        if command == const.CMD_GET_VERSION:
+            major, minor = self.firmware
+            # uint8-length-prefixed date strings, as on the real device
+            date = b"Jun  1 2024 12:00:00"
+            return (
+                struct.pack("<HH", minor, major)
+                + struct.pack("<B", len(date))
+                + date
+                + struct.pack("<HH", minor, major)
+                + struct.pack("<B", len(date))
+                + date
+            )
+
+        if command == const.CMD_GET_SERIAL:
+            return struct.pack("<I", 8) + struct.pack("<II", 0x12345678, 0xABCDEF00)
+
+        if command == const.CMD_FW_SIGNATURE:
+            filename = b"rc-100.bin"
+            idstring = b"RadiaCode RC-100"
+            return (
+                struct.pack("<I", 0x1234)
+                + struct.pack("<B", len(filename))
+                + filename
+                + struct.pack("<B", len(idstring))
+                + idstring
+            )
+
+        if command == const.CMD_RD_VIRT_STRING:
+            vs_id = struct.unpack("<I", args[:4])[0]
+            if vs_id == const.VS_CONFIGURATION:
+                data = CONFIG_TEXT.encode("cp1251")
+            elif vs_id == const.VS_DATA_BUF:
+                data = DATA_BUF_BUF
+            elif vs_id == const.VS_SPECTRUM:
+                data = SPECTRUM_DATA
+            else:
+                return struct.pack("<II", 0, 0)
+            return struct.pack("<II", 1, len(data)) + data
+
+        if command == const.CMD_RD_VIRT_SFR_BATCH:
+            count = struct.unpack("<I", args[:4])[0]
+            ids = struct.unpack(f"<{count}I", args[4 : 4 + 4 * count])
+            flags = 0
+            values = []
+            for index, sfr in enumerate(ids):
+                if sfr in self.registers:
+                    flags |= 1 << index
+                    values.append(self.registers[sfr])
+            return struct.pack("<I", flags) + struct.pack(f"<{len(values)}I", *values)
+
+        if command == const.CMD_WR_VIRT_SFR:
+            return struct.pack("<I", 1)
+
+        if command == const.CMD_WR_VIRT_STRING:
+            return struct.pack("<I", 1)
+
+        raise AssertionError(f"unexpected command {command:#06x}")
+
+
+async def run() -> None:
+    protocol.BleakClient = FakeClient  # use the mock transport
+
+    # --- Full real-time register set (firmware >= 4.8) ---
+    client = protocol.RadiaCodeBLE(FakeClient(registers=FULL_REGISTERS))
+    await client.connect()
+    info = await client.probe()
+    assert info.modern is True
+    assert info.has_temperature is True
+    assert info.firmware == "4.15", info.firmware
+    assert info.serial == "12345678-ABCDEF00", info.serial
+    assert info.model == "RadiaCode RC-100", info.model
+    assert info.spectrum_format == 0
+    assert info.alarm_limits == {"l1_cps": 5.0, "l2_cps": 20.0, "l1_urh": 1000.0, "l2_urh": 5000.0}
+
+    readings = await client.read_realtime()
+    assert readings["count_rate"] == 10.0
+    assert readings["dose_rate_urh"] == 30.0
+    assert readings["accumulated_ur"] == 1000.0
+    assert abs(readings["temperature"] - 21.5) < 1e-6
+
+    buf = await client.read_data_buf()
+    assert abs(buf["count_rate"] - 2.1) < 1e-6
+    assert abs(buf["dose_rate_rh"] - 3.0e-5) < 1e-9
+    assert buf["accumulated_ur"] == 1234.0
+    assert buf["battery"] == 95.0
+
+    spectrum = await client.read_spectrum()
+    assert spectrum.counts == [7, 42, 5]
+    assert spectrum.total_counts == 54
+    assert spectrum.peak_channel == 1
+    assert abs(spectrum.peak_energy_kev - (1.0 + 2.0 * 1)) < 1e-9
+
+    await client.reset_dose()
+    await client.reset_spectrum()
+    await client.disconnect()
+    print("OK: real-time register path")
+
+    # --- RC-103 firmware 4.14: DATA_BUF stream + TEMP_degC only ---
+    client = protocol.RadiaCodeBLE(
+        FakeClient(registers=TEMP_ONLY_REGISTERS, firmware=(4, 14))
+    )
+    await client.connect()
+    info = await client.probe()
+    assert info.modern is False
+    assert info.has_temperature is True
+    assert info.firmware == "4.14", info.firmware
+    assert info.alarm_limits is None or all(v is None for v in info.alarm_limits.values())
+
+    buf = await client.read_data_buf()
+    assert abs(buf["count_rate"] - 2.1) < 1e-6
+    assert abs(buf["dose_rate_rh"] - 3.0e-5) < 1e-9
+    assert buf["accumulated_ur"] == 1234.0
+
+    temperature = await client.read_temperature()
+    assert abs(temperature - 23.16) < 1e-6
+    await client.disconnect()
+    print("OK: DATA_BUF + temperature-only path")
+
+    # --- Firmware 3.x: no VSFR registers at all ---
+    client = protocol.RadiaCodeBLE(FakeClient(registers=NO_REGISTERS, firmware=(3, 5)))
+    await client.connect()
+    info = await client.probe()
+    assert info.modern is False
+    assert info.has_temperature is False
+    assert await client.read_temperature() is None
+    buf = await client.read_data_buf()
+    assert abs(buf["count_rate"] - 2.1) < 1e-6
+    await client.disconnect()
+    print("OK: legacy firmware path")
+
+    print("All mock protocol tests passed.")
+
+
+if __name__ == "__main__":
+    asyncio.run(run())

@@ -1,0 +1,34 @@
+# Beispiel-Dashboard für RadiaCodePlus
+# Entities anpassen (Name = Gerätename aus der Konfiguration).
+
+- type: sections
+  max_columns: 2
+  sections:
+    - column_span: 2
+      cards:
+        - type: heading
+          heading: Strahlungsmonitor (RadiaCode)
+        - type: gauge
+          entity: sensor.radiacode_dosisrate
+          min: 0
+          max: 10
+        - type: entities
+          entities:
+            - entity: sensor.radiacode_zahlrate
+            - entity: sensor.radiacode_akkumulierte_dosis
+            - entity: sensor.radiacode_batterie
+            - entity: sensor.radiacode_geratetemperatur
+            - entity: binary_sensor.radiacode_alarm_stufe_1
+            - entity: binary_sensor.radiacode_alarm_stufe_2
+    - column_span: 2
+      cards:
+        - type: heading
+          heading: Spektrum
+        - type: sensor
+          entity: sensor.radiacode_spectrum_total_counts
+          graph: true
+        - type: markdown
+          content: >
+            Peak-Kanal: {{ state_attr('sensor.radiacode_spectrum_total_counts', 'peak_channel') }}
+            · Peak-Energie: {{ state_attr('sensor.radiacode_spectrum_total_counts', 'peak_energy_keV') }} keV
+            · Live-Zeit: {{ state_attr('sensor.radiacode_spectrum_total_counts', 'live_time_seconds') }} s
