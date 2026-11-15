@@ -38,9 +38,9 @@ class RadiaCodeResetButton(RadiaCodeEntity, ButtonEntity):
         """Press the button."""
         try:
             if self._action == "reset_dose":
-                await self._coordinator.reset_dose()
+                await self.coordinator.reset_dose()
             elif self._action == "reset_spectrum":
-                await self._coordinator.reset_spectrum()
+                await self.coordinator.reset_spectrum()
         except RadiaCodeError as err:
             LOGGER.warning("Reset action failed: %s", err)
             raise HomeAssistantError(f"RadiaCode reset failed: {err}") from err

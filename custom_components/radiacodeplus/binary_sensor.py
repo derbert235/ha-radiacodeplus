@@ -22,11 +22,11 @@ class RadiaCodeAlarmBinarySensor(RadiaCodeEntity, BinarySensorEntity):
     ) -> None:
         """Initialize the binary sensor."""
         key = f"alarm_level_{level}"
-        super().__init__(coordinator, entry, key)
         self._level = level
+        super().__init__(coordinator, entry, key)
         self._attr_translation_key = key
 
-    def _update_state(self, data: RadiaCodeData) -> None:
+    def _apply_data(self, data: RadiaCodeData) -> None:
         if self._level == 1:
             self._attr_is_on = data.alarm_level_1
         else:

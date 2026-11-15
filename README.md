@@ -27,7 +27,7 @@ Eine lokale Bluetooth-LE-Integration für RadiaCode-10x-Geräte (RC-100, RC-101,
 
 ## Voraussetzungen
 
-- Home Assistant ≥ 2024.6
+- Home Assistant ≥ 2024.6 (getestet und entwickelt mit **2026.11**)
 - Bluetooth-Adapter am HA-Host **oder** ESPHome-Bluetooth-Proxy
 - RadiaCode-Gerät eingeschaltet (Gerät benötigt kein Passwort / Pairing)
 
@@ -56,21 +56,27 @@ Eine lokale Bluetooth-LE-Integration für RadiaCode-10x-Geräte (RC-100, RC-101,
 
 ## Entities im Überblick
 
-Nach dem ersten Update erscheinen alle Entities unter einem gemeinsamen Gerät. Die Spektrum-Entity liefert das vollständige 128-Kanal-Spektrum als Attribut `counts` – ideal für Dashboards oder Automationen:
+Nach dem ersten Update erscheinen alle Entities unter einem gemeinsamen Gerät.
+Die Entity-IDs folgen dem neuen Home-Assistant-Schema *Gerätename + Entität*:
+`sensor.<gerätename>_count_rate`, `sensor.<gerätename>_dose_rate`, …
+Beispiel: für ein Gerät namens „Lab-RC-103“ → `sensor.lab_rc_103_dose_rate`.
+Der Anzeigename („Zählrate“, „Dosisrate“, …) kommt aus den Übersetzungen.
+
+Die Spektrum-Entity liefert das vollständige 128-Kanal-Spektrum als Attribut `counts` – ideal für Dashboards oder Automationen:
 
 ```yaml
 - type: gauge
-  entity: sensor.radiacode_dose_rate
+  entity: sensor.lab_rc_103_dose_rate
   min: 0
   max: 10
 - type: sensor
-  entity: sensor.radiacode_count_rate
+  entity: sensor.lab_rc_103_count_rate
   graph: true
 ```
 
 Beispiel für die Peak-Energie:
 ```yaml
-{{ state_attr('sensor.radiacode_spectrum', 'peak_energy_keV') }} keV
+{{ state_attr('sensor.lab_rc_103_spectrum_total_counts', 'peak_energy_keV') }} keV
 ```
 
 ## Live-Test ohne Home Assistant
@@ -83,12 +89,19 @@ python3 tools/radiacode_test.py                       # scannt automatisch
 python3 tools/radiacode_test.py --address AA:BB:CC:DD:EE:FF
 ```
 
-## Unit-Tests
+## Tests
 
 ```bash
-python3 tests/test_decoders.py
-# oder: pytest tests/test_decoders.py
+python3 tests/test_decoders.py            # Decoder der DATA_BUF-/Spektrum-Formate
+python3 tests/test_protocol_mock.py       # Protokoll gegen ein simuliertes Gerät
+python3 tests/test_ha_integration.py      # komplette Integration in einer echten HA-Instanz
+python3 -m pytest tests                   # alles auf einmal
 ```
+
+Der HA-Test installiert keine Pakete, benötigt aber eine installierte
+Home-Assistant-Version (`pip install homeassistant`). Er legt die temporäre
+Konfigurationsdirectory `.ha-test/` an und verbindet sich mit einem simulierten
+RadiaCode-Gerät (keine Hardware nötig).
 
 ## Fehlerbehebung
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -24,29 +25,39 @@ class RadiaCodeEntity(CoordinatorEntity[RadiaCodeCoordinator]):
         self._entry = entry
         self._key = entity_key
         self._attr_unique_id = f"{entry.entry_id}-{entity_key}"
+        self._attr_has_entity_name = True
+        if coordinator.data is not None:
+            self._apply_data(coordinator.data)
 
     @property
     def device_info(self) -> DeviceInfo:
         """Return the device registry information."""
-        info = self._coordinator.device_info
+        info = self.coordinator.device_info
         return DeviceInfo(
-            identifiers={(DOMAIN, self._coordinator.unique_id)},
-            name=self._coordinator.device_name,
+            identifiers={(DOMAIN, self.coordinator.unique_id)},
+            name=self.coordinator.device_name,
             manufacturer=MANUFACTURER,
             model=info.model if info else None,
             sw_version=info.firmware if info else None,
             connections={("bluetooth", self._entry.data["address"])},
         )
 
-    async def async_update(self) -> None:
-        """Refresh the entity state whenever the coordinator updates."""
-        data: RadiaCodeData | None = self._coordinator.data
-        if data is None or not self._coordinator.last_update_success:
-            self._attr_available = False
-            return
-        self._attr_available = True
-        self._update_state(data)
+    @property
+    def available(self) -> bool:
+        """Available as soon as the coordinator has valid data."""
+        return self.coordinator.last_update_success and self.coordinator.data is not None
 
-    def _update_state(self, data: RadiaCodeData) -> None:
-        """Update the entity state; implemented by subclasses."""
-        raise NotImplementedError
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Apply the newest coordinator data and write the state."""
+        data: RadiaCodeData | None = self.coordinator.data
+        if data is not None and self.coordinator.last_update_success:
+            self._apply_data(data)
+        self.async_write_ha_state()
+
+    async def async_update(self) -> None:
+        """Handle an explicit update request (generic entity update service)."""
+        await self.coordinator.async_request_refresh()
+
+    def _apply_data(self, data: RadiaCodeData) -> None:
+        """Apply the measurements to the entity. Overridden by subclasses."""

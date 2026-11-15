@@ -6,4 +6,5 @@ venv/
 *.log
 .DS_Store
 dist/
+.ha-test/
 tools/data_buf.bin

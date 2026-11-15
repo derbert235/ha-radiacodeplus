@@ -8,7 +8,7 @@
   "documentation": "https://github.com/saschabenker1/ha-radiacodeplus",
   "iot_class": "local_polling",
   "requirements": ["bleak>=0.21.0"],
-  "version": "1.0.0",
+  "version": "0.3.0",
   "connectivity": ["bluetooth"],
   "bluetooth": [
     {
