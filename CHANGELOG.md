@@ -7,6 +7,8 @@
   `coordinator`, `extra_state_attributes`, `has_entity_name`).
 - End-to-End-Test in einer echten HA-Instanz (`tests/test_ha_integration.py`, optional `--live`).
 - CI-Workflow, CODEOWNERS, `requirements-dev.txt`.
+- LED-Matrix-Dashboard (`examples/led_display.yaml`) im Stil der Original-Anzeige:
+  128 Kanäle als 16 × 8 Pixel, Zahlrate-Balken, Peak-Hervorhebung.
 
 ## 0.3.0
 

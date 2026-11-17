@@ -17,6 +17,8 @@ import unicodedata
 from datetime import timedelta
 from pathlib import Path
 
+import yaml
+
 BASE = Path(__file__).parent.parent
 sys.path.insert(0, str(BASE))
 sys.path.insert(0, str(BASE / "tests"))
@@ -25,7 +27,8 @@ from homeassistant import runner  # noqa: E402
 from homeassistant.bootstrap import async_setup_hass  # noqa: E402
 from homeassistant.components import bluetooth  # noqa: E402
 from homeassistant.config_entries import ConfigEntryState  # noqa: E402
-from homeassistant.helpers import device_registry as dr  # noqa: E402
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.template import Template  # noqa: E402
 
 from custom_components.radiacodeplus import protocol  # noqa: E402
 from test_protocol_mock import FakeClient  # noqa: E402
@@ -261,7 +264,35 @@ async def main() -> None:
     )
     print(f"     spectrum attributes: {spectrum_state.attributes if spectrum_state else None}")
 
-    # 8. Buttons can be pressed
+    # 8. The example dashboards render as real Home Assistant templates
+    dashboard = yaml.safe_load(
+        (BASE / "examples" / "led_display.yaml").read_text(encoding="utf-8")
+    )
+    markdown_cards = [
+        card
+        for section in dashboard["sections"]
+        for card in section["cards"]
+        if card.get("type") == "markdown"
+    ]
+    check(bool(markdown_cards), "LED dashboard has markdown cards")
+    matrix_lines: list[str] = []
+    for card in markdown_cards:
+        content = card["content"].replace("radiacode_", f"{slug}_")
+        try:
+            rendered = Template(content, hass).async_render()
+        except Exception as exc:  # noqa: BLE001
+            check(False, f"markdown card failed to render: {exc}")
+            continue
+        matrix_lines.extend(
+            line for line in rendered.splitlines()
+            if line and set(line) <= set("⬛🟩🟨🟥🟦")
+        )
+    check(
+        len(matrix_lines) == 8 and all(len(line) == 16 for line in matrix_lines),
+        f"LED matrix renders 8 x 16 pixels ({len(matrix_lines)} matrix rows)",
+    )
+
+    # 9. Buttons can be pressed
     for entity_id in (
         f"button.{slug}_reset_accumulated_dose",
         f"button.{slug}_reset_spectrum",

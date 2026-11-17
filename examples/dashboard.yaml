@@ -1,5 +1,6 @@
 # Beispiel-Dashboard für RadiaCodePlus
-# Entities anpassen (Name = Gerätename aus der Konfiguration).
+# Entities anpassen (Gerätename aus der Konfiguration; Standard "radiacode").
+# Für die optische LED-Matrix-Anzeige siehe examples/led_display.yaml.
 
 - type: sections
   max_columns: 2
@@ -9,17 +10,17 @@
         - type: heading
           heading: Strahlungsmonitor (RadiaCode)
         - type: gauge
-          entity: sensor.radiacode_dosisrate
+          entity: sensor.radiacode_dose_rate
           min: 0
           max: 10
         - type: entities
           entities:
-            - entity: sensor.radiacode_zahlrate
-            - entity: sensor.radiacode_akkumulierte_dosis
-            - entity: sensor.radiacode_batterie
-            - entity: sensor.radiacode_geratetemperatur
-            - entity: binary_sensor.radiacode_alarm_stufe_1
-            - entity: binary_sensor.radiacode_alarm_stufe_2
+            - entity: sensor.radiacode_count_rate
+            - entity: sensor.radiacode_accumulated_dose
+            - entity: sensor.radiacode_battery
+            - entity: sensor.radiacode_device_temperature
+            - entity: binary_sensor.radiacode_alarm_level_1
+            - entity: binary_sensor.radiacode_alarm_level_2
     - column_span: 2
       cards:
         - type: heading

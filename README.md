@@ -79,6 +79,13 @@ Beispiel für die Peak-Energie:
 {{ state_attr('sensor.lab_rc_103_spectrum_total_counts', 'peak_energy_keV') }} keV
 ```
 
+### LED-Matrix-Display
+
+`examples/led_display.yaml` baut die Original-LED-Anzeige des Geräts nach: die 128
+Spektrumkanäle als 16 × 8 Pixel-Matrix (⬛ aus, 🟩 niedrig, 🟨 mittel, 🟥 hoch, 🟦 Peak-Kanal)
+plus Zahlrate-Balken. Einfach als Rohkonfiguration (YAML) in ein Lovelace-Dashboard kopieren
+und die Entity-IDs an den eigenen Gerätenamen anpassen.
+
 ## Entwicklung & GitHub
 
 Repository: **https://github.com/derbert235/ha-radiacodeplus**
