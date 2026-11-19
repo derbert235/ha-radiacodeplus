@@ -85,7 +85,8 @@ Beispiel für die Peak-Energie:
 Temperatur, Alarm-/Connect-Status, die große Zählrate in CPS als Pixelzahlen,
 ±-Unsicherheit (Poisson-Statistik) und der Batterie-Balken – alles in
 Pixel-Optik (🟩 Hintergrund, ⬛ leuchtende Pixel). Darunter das 128-Kanal-Spektrum
-als 16 × 8 LED-Matrix. Einfach als Rohkonfiguration (YAML) in ein Lovelace-Dashboard
+als 16 × 8 LED-Matrix und eine **Identitätskarte** mit Name, Modell, Firmware,
+Seriennummer und Bluetooth-Adresse des Detektors. Einfach als Rohkonfiguration (YAML) in ein Lovelace-Dashboard
 kopieren und die Entity-IDs an den eigenen Gerätenamen anpassen.
 
 ## Entwicklung & GitHub

@@ -78,6 +78,27 @@ sections:
   - column_span: 1
     cards:
       - type: heading
+        heading: Geräte-Identität
+      - type: markdown
+        content: |
+          {% set base = 'sensor.radiacode_count_rate' %}
+          ```
+          Name:       {{ state_attr(base, 'device_name') or '—' }}
+          Modell:     {{ state_attr(base, 'model') or '—' }}
+          Firmware:   {{ state_attr(base, 'firmware') or '—' }}
+          Serien-Nr.: {{ state_attr(base, 'serial_number') or '—' }}
+          Bluetooth:  {{ state_attr(base, 'bluetooth_address') or '—' }}
+          ```
+          {% if not state_attr(base, 'device_name') %}
+          Noch keine Geräteinformationen – Gerät ist nicht verbunden.
+          {% endif %}
+      - type: entities
+        entities:
+          - entity: button.radiacode_reset_accumulated_dose
+          - entity: button.radiacode_reset_spectrum
+  - column_span: 1
+    cards:
+      - type: heading
         heading: Werte
       - type: gauge
         entity: sensor.radiacode_dose_rate

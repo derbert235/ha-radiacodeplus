@@ -291,6 +291,11 @@ async def main() -> None:
                 len(rows) == 8 and all(len(line) == 16 for line in rows),
                 f"spectrum matrix renders 8 x 16 pixels ({len(rows)} rows)",
             )
+        elif "device_name" in content:
+            check("Name:" in rendered, "identity card shows the device name")
+            if not live:
+                check("12345678-ABCDEF00" in rendered, "identity card shows the serial number")
+                check("4.15" in rendered, "identity card shows the firmware version")
         elif "namespace(" in content:
             check("CPS" in rendered, "LCD panel shows the CPS label")
             check("⬛⬛⬛⬛⬛" in rendered, "LCD panel shows the battery bar")

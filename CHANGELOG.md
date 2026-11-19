@@ -10,6 +10,9 @@
 - LCD-Display-Dashboard (`examples/led_display.yaml`) im Stil des Original-Displays:
   große CPS-Pixelzahl, Uhrzeit, Temperatur, Alarm/Connect-Icons, ±-Unsicherheit,
   Batterie-Balken – zusätzlich das Spektrum als 16 × 8 Pixel-Matrix.
+- Geräte-Identität (Name, Modell, Firmware, Seriennummer, Bluetooth-Adresse) als
+  Entity-Attribute und als eigene Dashboard-Karte; Seriennummer jetzt auch im
+  Geräte-Registry.
 
 ## 0.3.0
 

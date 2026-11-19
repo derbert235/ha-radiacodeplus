@@ -26,8 +26,20 @@ class RadiaCodeEntity(CoordinatorEntity[RadiaCodeCoordinator]):
         self._key = entity_key
         self._attr_unique_id = f"{entry.entry_id}-{entity_key}"
         self._attr_has_entity_name = True
+        self._attr_extra_state_attributes = self._identity_attributes()
         if coordinator.data is not None:
             self._apply_data(coordinator.data)
+
+    def _identity_attributes(self) -> dict[str, object]:
+        """Expose the detector identity (name, model, firmware, serial) as attributes."""
+        info = self.coordinator.device_info
+        return {
+            "device_name": self.coordinator.device_name,
+            "model": info.model if info else None,
+            "firmware": info.firmware if info else None,
+            "serial_number": info.serial if info else None,
+            "bluetooth_address": self._entry.data.get("address"),
+        }
 
     @property
     def device_info(self) -> DeviceInfo:
@@ -39,6 +51,7 @@ class RadiaCodeEntity(CoordinatorEntity[RadiaCodeCoordinator]):
             manufacturer=MANUFACTURER,
             model=info.model if info else None,
             sw_version=info.firmware if info else None,
+            serial_number=info.serial if info else None,
             connections={("bluetooth", self._entry.data["address"])},
         )
 
@@ -53,6 +66,9 @@ class RadiaCodeEntity(CoordinatorEntity[RadiaCodeCoordinator]):
         data: RadiaCodeData | None = self.coordinator.data
         if data is not None and self.coordinator.last_update_success:
             self._apply_data(data)
+        # Keep the identity attributes fresh (firmware/serial arrive with the
+        # first successful connection).
+        self._attr_extra_state_attributes.update(self._identity_attributes())
         self.async_write_ha_state()
 
     async def async_update(self) -> None:
