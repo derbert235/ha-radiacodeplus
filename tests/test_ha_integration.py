@@ -274,8 +274,7 @@ async def main() -> None:
         for card in section["cards"]
         if card.get("type") == "markdown"
     ]
-    check(bool(markdown_cards), "LED dashboard has markdown cards")
-    matrix_lines: list[str] = []
+    check(bool(markdown_cards), "LCD dashboard has markdown cards")
     for card in markdown_cards:
         content = card["content"].replace("radiacode_", f"{slug}_")
         try:
@@ -283,14 +282,20 @@ async def main() -> None:
         except Exception as exc:  # noqa: BLE001
             check(False, f"markdown card failed to render: {exc}")
             continue
-        matrix_lines.extend(
-            line for line in rendered.splitlines()
-            if line and set(line) <= set("⬛🟩🟨🟥🟦")
-        )
-    check(
-        len(matrix_lines) == 8 and all(len(line) == 16 for line in matrix_lines),
-        f"LED matrix renders 8 x 16 pixels ({len(matrix_lines)} matrix rows)",
-    )
+        if "range(8)" in content:
+            rows = [
+                line for line in rendered.splitlines()
+                if line and set(line) <= set("🟩🟨🟧🟥🟦")
+            ]
+            check(
+                len(rows) == 8 and all(len(line) == 16 for line in rows),
+                f"spectrum matrix renders 8 x 16 pixels ({len(rows)} rows)",
+            )
+        elif "namespace(" in content:
+            check("CPS" in rendered, "LCD panel shows the CPS label")
+            check("⬛⬛⬛⬛⬛" in rendered, "LCD panel shows the battery bar")
+            check("±" in rendered, "LCD panel shows the ± uncertainty")
+            check("°C" in rendered, "LCD panel shows the temperature")
 
     # 9. Buttons can be pressed
     for entity_id in (
