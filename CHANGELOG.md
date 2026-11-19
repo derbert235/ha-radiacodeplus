@@ -6,6 +6,8 @@
 - Home Assistant 2026.11-kompatibel (`UpdateFailed`, `PERCENTAGE`, `entity_description`,
   `coordinator`, `extra_state_attributes`, `has_entity_name`).
 - End-to-End-Test in einer echten HA-Instanz (`tests/test_ha_integration.py`, optional `--live`).
+- Scan-Modus im Testtool: `python3 tools/radiacode_test.py --scan` listet alle BLE-Geräte
+  in Reichweite und markiert RadiaCode-Detektoren (nützlich, wenn HA das Gerät nicht findet).
 - CI-Workflow, CODEOWNERS, `requirements-dev.txt`.
 - LCD-Display-Dashboard (`examples/led_display.yaml`) im Stil des Original-Displays:
   große CPS-Pixelzahl, Uhrzeit, Temperatur, Alarm/Connect-Icons, ±-Unsicherheit,

@@ -2,7 +2,8 @@
 """Standalone tool to test RadiaCode devices over Bluetooth (no Home Assistant).
 
 Usage:
-    python3 tools/radiacode_test.py                  # auto-scan for any RadiaCode
+    python3 tools/radiacode_test.py --scan            # list all nearby BLE devices
+    python3 tools/radiacode_test.py                   # auto-scan for any RadiaCode
     python3 tools/radiacode_test.py --address <MAC or CoreBluetooth UUID>
 
 Requires: pip install bleak
@@ -44,11 +45,51 @@ def is_radiacode(device) -> bool:
     return SERVICE_UUID in service_uuids or name.startswith(("radiacode", "rc-"))
 
 
+def rssi_of(device) -> str:
+    """Best-effort RSSI, whatever this bleak version/OS provides."""
+    rssi = getattr(device, "rssi", None)
+    if rssi is None:
+        details = getattr(device, "details", None)
+        if isinstance(details, dict):
+            rssi = details.get("RSSI")
+        elif isinstance(details, tuple) and len(details) >= 3:
+            # bleak 3.x on macOS: (service_uuids, name, rssi)
+            rssi = details[2]
+    return f"{rssi} dB" if rssi is not None else ""
+
+
+async def scan_only(timeout: float) -> int:
+    """List every BLE device in range and highlight RadiaCode detectors."""
+    print(f"Scanning for {timeout:.0f} s ... (press the device button to wake it)")
+    devices = await BleakScanner.discover(timeout=timeout)
+    radiacode = [d for d in devices if is_radiacode(d)]
+    print(f"{len(devices)} BLE device(s) in range:")
+    for d in sorted(devices, key=lambda d: (not is_radiacode(d), d.address)):
+        mark = "  ← RadiaCode" if is_radiacode(d) else ""
+        print(f"  {d.address}  {d.name or '(unnamed)':<30} {rssi_of(d)}{mark}")
+    if not radiacode:
+        print(
+            "\nNo RadiaCode advertising. The detector is asleep: press its button "
+            "or connect the charger, then scan again."
+        )
+        return 1
+    return 0
+
+
 async def main() -> int:
     parser = argparse.ArgumentParser(description="Read a RadiaCode device via BLE")
     parser.add_argument("--address", help="Bluetooth address (MAC or CoreBluetooth UUID)")
     parser.add_argument("--cycles", type=int, default=5, help="number of read cycles")
+    parser.add_argument(
+        "--scan", action="store_true", help="only scan and list nearby BLE devices"
+    )
+    parser.add_argument(
+        "--timeout", type=float, default=10.0, help="scan duration in seconds"
+    )
     args = parser.parse_args()
+
+    if args.scan:
+        return await scan_only(args.timeout)
 
     address = args.address
     if address is None:

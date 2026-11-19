@@ -114,6 +114,7 @@ Zum Debuggen (direkt vom Rechner, benötigt `bleak`):
 
 ```bash
 pip install bleak
+python3 tools/radiacode_test.py --scan                 # alle BLE-Geräte in Reichweite anzeigen
 python3 tools/radiacode_test.py                       # scannt automatisch
 python3 tools/radiacode_test.py --address AA:BB:CC:DD:EE:FF
 python3 tools/debug_raw.py                            # Rohprotokoll mitschneiden
