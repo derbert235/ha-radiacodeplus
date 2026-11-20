@@ -21,7 +21,7 @@ sections:
           {% set batt = states('sensor.radiacode_battery') | int(0) %}
           {% set temp = states('sensor.radiacode_device_temperature') | float(0) %}
           {% set alarm = states('binary_sensor.radiacode_alarm_level_1') == 'on' %}
-          {% set online = states('sensor.radiacode_count_rate') not in ['unavailable', 'unknown'] %}
+          {% set online = state_attr('sensor.radiacode_count_rate', 'device_online') %}
           {% set total = states(spectrum) | float(0) %}
           {% set txt = '%.2f' | format(count) %}
           {% set font = {'0': '111101101101111', '1': '001001001001001', '2': '111001111100111', '3': '111001111001111', '4': '101101111001001', '5': '100100111001111', '6': '100100111101111', '7': '111001010010010', '8': '111101111101111', '9': '111101111001111', '.': '000000000000010'} %}
@@ -88,6 +88,7 @@ sections:
           Firmware:   {{ state_attr(base, 'firmware') or '—' }}
           Serien-Nr.: {{ state_attr(base, 'serial_number') or '—' }}
           Bluetooth:  {{ state_attr(base, 'bluetooth_address') or '—' }}
+          Verbindung: {{ '✅ online' if state_attr(base, 'device_online') else '💤 offline (Gerät schläft – letzte Werte bleiben sichtbar)' }}
           ```
           {% if not state_attr(base, 'device_name') %}
           Noch keine Geräteinformationen – Gerät ist nicht verbunden.

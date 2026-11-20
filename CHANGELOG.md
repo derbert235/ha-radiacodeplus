@@ -18,6 +18,9 @@
 - Deduplizierung bei rotierenden BLE-Adressen: wird dasselbe Gerät unter einer
   neuen Adresse entdeckt, aktualisiert der vorhandene Eintrag seine Adresse
   statt eine Doppel-Entry anzulegen (BLE erlaubt nur eine Verbindung pro Gerät).
+- Entities verschwinden nicht mehr, wenn das Gerät schläft: sie behalten den
+  letzten bekannten Wert, und ein `device_online`-Attribut zeigt den
+  Verbindungsstatus (auch im Dashboard-Display und der Identitätskarte).
 
 ## 0.3.0
 

@@ -300,6 +300,10 @@ async def main() -> None:
         spectrum_state is not None and "channels" in spectrum_state.attributes,
         "spectrum attributes expose the channel counts",
     )
+    check(
+        "device_online" in spectrum_state.attributes,
+        "entities expose the connection status (device_online)",
+    )
     print(f"     spectrum attributes: {spectrum_state.attributes if spectrum_state else None}")
 
     # 8. The example dashboards render as real Home Assistant templates

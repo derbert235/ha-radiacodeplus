@@ -39,6 +39,7 @@ class RadiaCodeEntity(CoordinatorEntity[RadiaCodeCoordinator]):
             "firmware": info.firmware if info else None,
             "serial_number": info.serial if info else None,
             "bluetooth_address": self._entry.data.get("address"),
+            "device_online": self.coordinator.last_update_success,
         }
 
     @property
@@ -57,8 +58,9 @@ class RadiaCodeEntity(CoordinatorEntity[RadiaCodeCoordinator]):
 
     @property
     def available(self) -> bool:
-        """Available as soon as the coordinator has valid data."""
-        return self.coordinator.last_update_success and self.coordinator.data is not None
+        """Stay available while the detector sleeps: entities keep the last
+        known values instead of disappearing from the dashboard."""
+        return self.coordinator.data is not None
 
     @callback
     def _handle_coordinator_update(self) -> None:
@@ -67,8 +69,11 @@ class RadiaCodeEntity(CoordinatorEntity[RadiaCodeCoordinator]):
         if data is not None and self.coordinator.last_update_success:
             self._apply_data(data)
         # Keep the identity attributes fresh (firmware/serial arrive with the
-        # first successful connection).
-        self._attr_extra_state_attributes.update(self._identity_attributes())
+        # first successful connection), without dropping entity-specific
+        # attributes such as the spectrum counts.
+        attributes = self._identity_attributes()
+        attributes.update(self._attr_extra_state_attributes or {})
+        self._attr_extra_state_attributes = attributes
         self.async_write_ha_state()
 
     async def async_update(self) -> None:
