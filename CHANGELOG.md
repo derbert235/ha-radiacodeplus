@@ -21,6 +21,9 @@
 - Entities verschwinden nicht mehr, wenn das Gerät schläft: sie behalten den
   letzten bekannten Wert, und ein `device_online`-Attribut zeigt den
   Verbindungsstatus (auch im Dashboard-Display und der Identitätskarte).
+- Alle 10 Entities (6 Sensoren, 2 Alarm-Binary-Sensoren, 2 Reset-Buttons)
+  werden jetzt immer angelegt – Alarm-Sensoren zeigen `unknown`, wenn die
+  Firmware (z. B. 4.15) keine Alarm-Register meldet, statt zu fehlen.
 
 ## 0.3.0
 

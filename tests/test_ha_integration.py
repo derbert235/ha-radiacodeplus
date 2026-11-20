@@ -30,8 +30,8 @@ from homeassistant.config_entries import ConfigEntryState  # noqa: E402
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.template import Template  # noqa: E402
 
-from custom_components.radiacodeplus import protocol  # noqa: E402
-from test_protocol_mock import FakeClient  # noqa: E402
+from custom_components.radiacodeplus import const, protocol  # noqa: E402
+from test_protocol_mock import FULL_REGISTERS, FakeClient  # noqa: E402
 
 CONFIG_DIR = BASE / ".ha-test"
 ADDRESS = "8AA1D7A4-D2BA-36DA-24D7-03FFD2ED228C"
@@ -50,6 +50,21 @@ EXPECTED = {
     "button.lab_rc_103_reset_accumulated_dose": ("unknown", ""),
     "button.lab_rc_103_reset_spectrum": ("unknown", ""),
 }
+
+
+class FakeClientNoAlarm(FakeClient):
+    """Firmware 4.15-style device that reports no alarm threshold registers."""
+
+    def __init__(self, device=None, registers=None, firmware=None):
+        if registers is None:
+            alarm_ids = {
+                const.VSFR_CR_LEV1_cp10s,
+                const.VSFR_CR_LEV2_cp10s,
+                const.VSFR_DR_LEV1_uR_h,
+                const.VSFR_DR_LEV2_uR_h,
+            }
+            registers = {k: v for k, v in FULL_REGISTERS.items() if k not in alarm_ids}
+        super().__init__(device, registers, firmware)
 
 
 class FakeBleDevice:
@@ -81,6 +96,7 @@ def find_real_device(hass) -> object | None:
 
 async def main() -> None:
     live = "--live" in sys.argv
+    no_alarms = "--no-alarms" in sys.argv
     if CONFIG_DIR.exists():
         shutil.rmtree(CONFIG_DIR)
     CONFIG_DIR.mkdir(parents=True)
@@ -131,7 +147,7 @@ async def main() -> None:
         name = advertisement.name or "RadiaCode"
         print(f"Live device: {name} ({address})")
     else:
-        protocol.BleakClient = FakeClient
+        protocol.BleakClient = FakeClientNoAlarm if no_alarms else FakeClient
         bluetooth.async_ble_device_from_address = (
             lambda hass, address, connectable=False: FakeBleDevice()
         )
@@ -140,6 +156,11 @@ async def main() -> None:
 
     slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
     prefixes = tuple(f"{domain}.{slug}" for domain in ("sensor", "binary_sensor", "button"))
+
+    expected = dict(EXPECTED)
+    if no_alarms:
+        expected[f"binary_sensor.{slug}_alarm_level_1"] = ("unknown", "")
+        expected[f"binary_sensor.{slug}_alarm_level_2"] = ("unknown", "")
 
     failures: list[str] = []
 
@@ -234,12 +255,12 @@ async def main() -> None:
         for state in hass.states.async_all()
         if state.entity_id.startswith(prefixes)
     }
-    check(len(states) >= 6, f"{len(states)} entities created")
+    check(len(states) >= 10, f"{len(states)} entities created")
 
     for entity_id, (state, unit) in sorted(states.items()):
         print(f"     {entity_id}: {state} unit={unit}")
 
-    for entity_id, (expected_state, expected_unit) in (EXPECTED if not live else {}).items():
+    for entity_id, (expected_state, expected_unit) in (expected if not live else {}).items():
         actual = states.get(entity_id)
         if actual is None:
             failures.append(f"missing entity {entity_id}")

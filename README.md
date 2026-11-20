@@ -23,7 +23,7 @@ Eine lokale Bluetooth-LE-Integration für RadiaCode-10x-Geräte (RC-100, RC-101,
 - **Automatische Bluetooth-Entdeckung** über Home Assistants Bluetooth-Stack – funktioniert auch mit **ESPHome-Bluetooth-Proxies** (Bluetooth Proxies).
 - **Abfrageintervall beim Einrichten einstellbar** (Standard: **60 Sekunden**), später unter *Integration → Optionen* änderbar; ebenso Spektrum- und Battery-Intervall.
 - Optional: Geräteuhr beim Verbinden auf HA-Zeit setzen (nützlich, wenn die RadiaCode-App die Uhr auf UTC gesetzt hat).
-- Unterstützt **aktuelle Firmware (≥ 4.8)** mit direkten Realtime-Registern **und ältere Firmware** (z. B. RC-103 mit 4.14 oder RC-100) über die `DATA_BUF`-Records – die Integration erkennt das automatisch und nutzt Temperatur-Register, soweit vorhanden.
+- Unterstützt **aktuelle Firmware (≥ 4.8)** mit direkten Realtime-Registern **und ältere Firmware** (z. B. RC-103 mit 4.15 oder RC-100) über die `DATA_BUF`-Records – die Integration erkennt das automatisch und nutzt Temperatur-Register, soweit vorhanden.
 
 ## Voraussetzungen
 
@@ -125,7 +125,7 @@ python3 tools/debug_raw.py                            # Rohprotokoll mitschneide
 - **Gerät wird nicht gefunden:** Bluetooth-Adapter vorhanden? Gerät eingeschaltet? Bei ESPHome-Proxies sicherstellen, dass der Proxy aktiv gescannt wird.
 - **Dosisrate unplausibly hoch/niedrig:** Das Gerät speichert intern µR. 100 µR = 1 µSv. In den Optionen die Einheit umstellen.
 - **Verbindung bricht ab:** BLE ist empfindlich; die Integration trennt und verbindet automatisch. Reichweite/Interferenzen prüfen.
-- **Firmware zu alt (< 4.8):** Dann werden Zählrate, Dosis und Batterie aus `DATA_BUF` gelesen (getestet mit RC-103, Firmware 4.14); die Alarm-Sensoren erscheinen nur, wenn die Alarm-Register im Gerät vorhanden sind.
+- **Firmware zu alt (< 4.8):** Dann werden Zählrate, Dosis und Batterie aus `DATA_BUF` gelesen (getestet mit RC-103, Firmware 4.14/4.15); die Alarm-Sensoren existieren immer, zeigen `unknown`, wenn im Gerät keine Alarm-Register gesetzt sind.
 
 ## Protokoll (Kurzfassung)
 

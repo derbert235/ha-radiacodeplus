@@ -38,9 +38,13 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up the alarm binary sensors."""
+    """Set up the alarm binary sensors.
+
+    Always created (10 entities per device). If the firmware does not report
+    alarm thresholds, the sensors simply stay in state "unknown" instead of
+    missing from the entity list.
+    """
     coordinator: RadiaCodeCoordinator = hass.data["radiacodeplus"][entry.entry_id]
-    if coordinator.device_info and coordinator.device_info.alarm_limits:
-        async_add_entities(
-            RadiaCodeAlarmBinarySensor(coordinator, entry, level) for level in (1, 2)
-        )
+    async_add_entities(
+        RadiaCodeAlarmBinarySensor(coordinator, entry, level) for level in (1, 2)
+    )
