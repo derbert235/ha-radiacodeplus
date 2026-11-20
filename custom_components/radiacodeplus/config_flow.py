@@ -86,6 +86,37 @@ class RadiaCodePlusConfigFlow(ConfigFlow, domain=DOMAIN):
         await self.async_set_unique_id(discovery_info.address.lower())
         self._abort_if_unique_id_configured()
 
+        # BLE devices rotate their advertised address (RRA) and different OS/
+        # adapters report different addresses. If the same detector is seen
+        # under a new address, refresh the existing entry instead of creating
+        # a duplicate that competes for the one allowed BLE connection.
+        name = (discovery_info.name or "").lower()
+        if name:
+            for entry in self._existing_entries():
+                entry_names = {
+                    entry.data.get(CONF_NAME, "").lower(),
+                    (entry.title or "").lower(),
+                }
+                if name in entry_names:
+                    if (
+                        entry.data.get(CONF_ADDRESS, "").lower()
+                        != discovery_info.address.lower()
+                    ):
+                        LOGGER.info(
+                            "RadiaCode %s discovered under new address %s, "
+                            "updating the existing entry",
+                            name,
+                            discovery_info.address,
+                        )
+                        self.hass.config_entries.async_update_entry(
+                            entry,
+                            data={
+                                **entry.data,
+                                CONF_ADDRESS: discovery_info.address,
+                            },
+                        )
+                    return self.async_abort(reason="already_configured")
+
         self._discovery_address = discovery_info.address
         self._discovery_name = discovery_info.name or "RadiaCode"
         self.context["title_placeholders"] = {"name": self._discovery_name}

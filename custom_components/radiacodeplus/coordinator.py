@@ -125,15 +125,18 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
         self._sync_time = options.get(CONF_SYNC_TIME, True)
         self._spectrum_every = max(1, round(self._spectrum_interval / poll_interval))
 
+        # Read the address from the entry every cycle: discovery under a
+        # rotated BLE address updates entry.data without a reload.
+        address = self._entry.data.get(CONF_ADDRESS, self._address)
         ble_device = bluetooth.async_ble_device_from_address(
-            self.hass, self._address, connectable=True
+            self.hass, address, connectable=True
         )
         if ble_device is None:
             if self._client is not None:
                 await self._client.disconnect()
                 self._client = None
             raise UpdateFailed(
-                f"Device {self._address} is not in range or powered off"
+                f"Device {address} is not in range or powered off"
             )
 
         if self._client is None:

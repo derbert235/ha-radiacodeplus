@@ -185,6 +185,44 @@ async def main() -> None:
         f"bluetooth discovery aborts for known device ({result['type']}: {result.get('reason')})",
     )
 
+    # 2b. Same detector discovered under a rotated BLE address: the existing
+    # entry is updated instead of creating a duplicate (BLE allows only one
+    # connection per device, duplicates fight over it). Tested with an entry
+    # created through bluetooth discovery (the advertised device name).
+    first_address = "CCDD3344-5566-7788-9900-AABBCCDDEEFF"
+    rotated_address = "11AA22BB-CCDD-4455-6677-889900112233"
+    first = type(
+        "FirstAdvertisement", (FakeAdvertisement,), {"address": first_address}
+    )
+    result = await hass.config_entries.flow.async_init(
+        "radiacodeplus", context={"source": "bluetooth"}, data=first()
+    )
+    check(result["type"] == "form" and result["step_id"] == "confirm", "confirm step for discovered device")
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    check(result["type"] == "create_entry", "discovered device created via bluetooth flow")
+
+    rotated = type(
+        "RotatedAdvertisement",
+        (FakeAdvertisement,),
+        {"address": rotated_address},
+    )
+    result = await hass.config_entries.flow.async_init(
+        "radiacodeplus",
+        context={"source": "bluetooth"},
+        data=rotated(),
+    )
+    check(
+        result["type"] == "abort" and result["reason"] == "already_configured",
+        "rotated-address discovery deduplicates by device name",
+    )
+    entries = hass.config_entries.async_entries("radiacodeplus")
+    check(len(entries) == 2, f"no duplicate entry from rotated address ({len(entries)} entries)")
+    second = next(e for e in entries if e.data.get("name") != name)
+    check(
+        second.data.get("address") == rotated_address,
+        f"entry address updated to the new address ({second.data.get('address')})",
+    )
+
     await asyncio.sleep(3)
 
     # 3. Entities and their states

@@ -15,6 +15,9 @@
 - Geräte-Identität (Name, Modell, Firmware, Seriennummer, Bluetooth-Adresse) als
   Entity-Attribute und als eigene Dashboard-Karte; Seriennummer jetzt auch im
   Geräte-Registry.
+- Deduplizierung bei rotierenden BLE-Adressen: wird dasselbe Gerät unter einer
+  neuen Adresse entdeckt, aktualisiert der vorhandene Eintrag seine Adresse
+  statt eine Doppel-Entry anzulegen (BLE erlaubt nur eine Verbindung pro Gerät).
 
 ## 0.3.0
 
