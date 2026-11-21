@@ -28,12 +28,12 @@ const = importlib.import_module(f"{_PKG}.const")
 CONFIG_TEXT = "Model=RC-100\nSpecFormatVersion=0\n"
 SPECTRUM_DATA = struct.pack("<Ifff", 60, 1.0, 2.0, 0.0) + struct.pack("<3I", 7, 42, 5)
 
-# Current DATA_BUF record layout (verified on RC-103 firmware 4.14):
-# RealTimeData (gid 0), raw sample block (eid 1), DoseCounter (gid 4).
+# Current DATA_BUF record layout (verified on RC-103 firmware 4.14/4.15):
+# RealTimeData (gid 0), raw sample block (eid 1), UserData (gid 4), RareData (gid 3).
 DATA_BUF_BUF = (
     struct.pack("<BBBi", 1, 0, 0, 0) + struct.pack("<ffHHHB", 2.1, 3.0e-5, 5, 7, 0, 0)
     + struct.pack("<BBBi", 2, 1, 1, 10) + struct.pack("<HI", 1, 50) + struct.pack("<Q", 1)
-    + struct.pack("<BBBi", 3, 0, 4, 20) + struct.pack("<IH", 1234, 0)
+    + struct.pack("<BBBi", 3, 0, 4, 20) + struct.pack("<IffHH", 1234, 2.1, 3.0e-5, 7, 0)
     + struct.pack("<BBBi", 4, 0, 3, 30) + struct.pack("<IfHHH", 3600, 1.08e-4, 2250, 9500, 0)
 )
 
@@ -188,7 +188,8 @@ async def run() -> None:
     buf = await client.read_data_buf()
     assert abs(buf["count_rate"] - 2.1) < 1e-6
     assert abs(buf["dose_rate_rh"] - 3.0e-5) < 1e-9
-    assert buf["accumulated_ur"] == 1234.0
+    assert buf["window_count"] == 1234
+    assert abs(buf["accumulated_dose_r"] - 1.08e-4) < 1e-9
     assert buf["battery"] == 95.0
 
     spectrum = await client.read_spectrum()
@@ -216,7 +217,7 @@ async def run() -> None:
     buf = await client.read_data_buf()
     assert abs(buf["count_rate"] - 2.1) < 1e-6
     assert abs(buf["dose_rate_rh"] - 3.0e-5) < 1e-9
-    assert buf["accumulated_ur"] == 1234.0
+    assert abs(buf["accumulated_dose_r"] - 1.08e-4) < 1e-9
 
     temperature = await client.read_temperature()
     assert abs(temperature - 23.16) < 1e-6

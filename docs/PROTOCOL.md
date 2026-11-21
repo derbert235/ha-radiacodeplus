@@ -77,22 +77,31 @@ ist, abschneiden.
 Die Raw-Registerwerte sind in little-endian uint32 verpackt; floats werden aus
 den 4 Bytes als `f` reinterpretiert.
 
-## 6. Messwerte (ältere Firmware, z. B. RC-103 mit 4.14 oder RC-100)
+## 6. Messwerte (ältere Firmware, z. B. RC-103 mit 4.14/4.15 oder RC-100)
 
 Über `RD_VIRT_STRING` VS `DATA_BUF` (0x0100) wird ein Record-Stream gelesen
-(Verifiziert an einer RC-103, Firmware 4.14):
+(verifiziert an einer RC-103, Firmware 4.14, abgeglichen mit dem
+Referenz-Decoder von cdump/radiacode):
 
 - Header pro Record: `uint8 seq, uint8 eid, uint8 gid, int32 ts_offset`
-  (`ts_offset` in 10-ms-Schritten relativ zur Boot-Zeit).
-- `gid 0` (eid 0): RealTimeData – `float count_rate (cps), float dose_rate (R/h),
-  uint16 count_err(×0.1 %), uint16 dose_err(×0.1 %), uint16 flags, uint8 rt_flags`
+  (`ts_offset` in 10-ms-Schritten relativ zur Boot-Zeit). Die Records laufen
+  in `seq` fortlaufend; ein Sprung bedeutet ein abgeschnittenes Fenster.
+- `gid 0` (eid 0): RealTimeData (15 Bytes) – `float count_rate (cps), float
+  dose_rate (R/h), uint16 count_err(×0.1 %), uint16 dose_err(×0.1 %),
+  uint16 flags, uint8 rt_flags`
 - `eid 1, gid 1/2/3`: Rohe Detektor-Sample-Blöcke: `uint16 samples, uint32 ms`
   gefolgt von `samples × 8/16/14` Bytes – überspringen.
-- `gid 1` (eid 0): RawData `float cps, float dose_rate (R/h)`
-- `gid 3`: RareData `(duration:I, dose:R:f, temp:H, charge:H, flags:H)` →
+- `gid 1` (eid 0): RawData (8 Bytes) `float cps, float dose_rate (R/h)`
+- `gid 2` (eid 0): DoseRateDB (16 Bytes) `uint32 count, float count_rate,
+  float dose_rate (R/h), uint16 err, uint16 flags`
+- `gid 3`: RareData (14 Bytes) `(duration:I, dose:R:f, temp:H, charge:H, flags:H)` →
   Temperatur `((raw − 2000)/100) °C`, Batterie `(raw/100) %`
-- `gid 4`: DoseCounter `(uint32 accumulated µR, uint16 flags)`
+- `gid 4`: UserData (16 Bytes) `uint32 count, float count_rate, float
+  dose_rate (R/h), uint16 err, uint16 flags`
+- `gid 5`: ScheduleData – gleiches Layout wie gid 2/4
+- `gid 6`: AccelData `(uint16 x, y, z)`
 - `gid 7`: Events `(uint8 event, uint8 param, uint16 flags)`
+- `gid 8/9`: RawCountRate / RawDoseRate `(float value, uint16 flags)`
 
 Einheiten umrechnen: 1 R/h = 10⁶ µR/h = 10⁴ µSv/h; 100 µR = 1 µSv.
 Firmware 4.14 hat zwar kein CPS/DR/DS-Register, aber `TEMP_degC` (0x8024)

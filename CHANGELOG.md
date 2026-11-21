@@ -24,6 +24,13 @@
 - Alle 10 Entities (6 Sensoren, 2 Alarm-Binary-Sensoren, 2 Reset-Buttons)
   werden jetzt immer angelegt – Alarm-Sensoren zeigen `unknown`, wenn die
   Firmware (z. B. 4.15) keine Alarm-Register meldet, statt zu fehlen.
+- DATA_BUF-Decoder an den Referenz-Decoder (cdump/radiacode) angeglichen:
+  DoseRateDB (gid 2), UserData (gid 4) und ScheduleData (gid 5) werden jetzt
+  korrekt als 16-Byte-Records geparst und liefern zusätzlich Zählrate und
+  Dosisrate; gid 8/9 (RawCountRate/RawDoseRate) werden ausgewertet. Die
+  Sequenznummern der Records werden geprüft, ein abgeschnittenes Fenster
+  produziert keine Fehlwerte. Debug-Log zeigt jetzt bei jedem Poll die
+  gelesenen Messwerte.
 
 ## 0.3.0
 

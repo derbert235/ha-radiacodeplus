@@ -51,18 +51,30 @@ def test_decode_data_buf_modern() -> None:
     data = _record(1, 0, 0, 0) + struct.pack("<ffHHHB", 1.5, 0.0003, 10, 12, 0, 0)
     data += _record(2, 1, 1, 10) + struct.pack("<HI", 1, 50) + struct.pack("<Q", 1)
     data += _record(3, 0, 1, 20) + struct.pack("<ff", 1.4, 0.00028)
-    data += _record(4, 0, 4, 30) + struct.pack("<IH", 500, 0)
-    data += _record(5, 0, 3, 40) + struct.pack("<IfHHH", 3600, 1.08e-4, 2250, 9800, 0)
-    data += _record(6, 0, 7, 50) + struct.pack("<BBH", 1, 0, 0)
+    data += _record(4, 0, 2, 25) + struct.pack("<IffHH", 600, 1.6, 0.00031, 12, 0)
+    data += _record(5, 0, 4, 30) + struct.pack("<IffHH", 500, 1.5, 0.0003, 10, 0)
+    data += _record(6, 0, 3, 40) + struct.pack("<IfHHH", 3600, 1.08e-4, 2250, 9800, 0)
+    data += _record(7, 0, 7, 50) + struct.pack("<BBH", 1, 0, 0)
+    data += _record(8, 0, 8, 60) + struct.pack("<fH", 1.45, 0)
+    data += _record(9, 0, 9, 70) + struct.pack("<fH", 0.00029, 0)
 
     result = decode_data_buf(data)
     assert abs(result["count_rate"] - 1.5) < 1e-6
     assert abs(result["dose_rate_rh"] - 0.0003) < 1e-9
-    assert abs(result["raw_dose_rate_rh"] - 0.00028) < 1e-9
-    assert result["accumulated_ur"] == 500.0
+    assert abs(result["raw_dose_rate_rh"] - 0.00029) < 1e-9
+    assert result["window_count"] == 500
     assert result["battery"] == 98.0
     assert result["temperature"] == 2.5
     assert abs(result["accumulated_dose_r"] - 1.08e-4) < 1e-9
+    assert result["last_event"] == 1
+
+
+def test_decode_data_buf_seq_jump_stops() -> None:
+    # A truncated/corrupt window must not produce garbage values.
+    data = _record(10, 0, 0, 0) + struct.pack("<ffHHHB", 2.0, 4e-5, 5, 6, 0, 0)
+    data += _record(13, 0, 0, 5) + struct.pack("<ffHHHB", 9.9, 9e-4, 1, 1, 0, 0)
+    result = decode_data_buf(data)
+    assert abs(result["count_rate"] - 2.0) < 1e-6
 
 
 def test_decode_data_buf_sample_block_only() -> None:

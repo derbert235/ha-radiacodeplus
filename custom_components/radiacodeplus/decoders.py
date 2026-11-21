@@ -32,25 +32,39 @@ GRP_RAW_DOSE = 9
 def decode_data_buf(data: bytes) -> dict[str, Any]:
     """Decode the DATA_BUF record stream and return the latest values found.
 
-    The record layout is the same for all firmware generations (verified on
-    RC-103 firmware 4.14 and RC-100 firmware 3.x): every record starts with
-    seq/eid/gid/ts_offset, followed by group-specific fields.
+    Record layout (cross-checked with the cdump/radiacode reference decoder,
+    firmware 4.14/4.15, RC-103 and RC-100): header ``seq, eid, gid, ts_offset``
+    followed by group-specific fields. The ts offset is in units of 10 ms.
 
-    RealTimeData (gid 0): count_rate (cps), dose_rate (R/h), error values, flags.
-    RareData (gid 3): duration, dose (R), temperature, charge level.
-    DoseCounter (gid 4): accumulated dose in µR.
+    - gid 0 RealTimeData ``<ffHHHB``: count_rate (cps), dose_rate (R/h)
+    - gid 1 RawData ``<ff``: raw count rate and dose rate
+    - gid 2 DoseRateDB ``<IffHH``: window count, count rate, dose rate
+    - gid 3 RareData ``<IfHHH``: duration, dose (R), temperature, charge
+    - gid 4 UserData ``<IffHH``: count, count rate, dose rate (dose counter)
+    - gid 5 ScheduleData ``<IffHH``
+    - gid 6 AccelData ``<HHH``
+    - gid 7 Event ``<BBH``
+    - gid 8/9 RawCountRate / RawDoseRate ``<fH``
+    - eid 1 gid 1/2/3: raw detector sample blocks (skipped)
     """
     result: dict[str, Any] = {}
     pos = 0
     length = len(data)
+    next_seq: int | None = None
 
     while length - pos >= 7:
-        _seq, eid, gid, _ts_offset = struct.unpack("<BBBi", data[pos : pos + 7])
+        seq, eid, gid, _ts_offset = struct.unpack("<BBBi", data[pos : pos + 7])
         pos += 7
 
-        if eid != 0:
-            # eid == 1 records are raw detector sample blocks; skip them.
-            if eid == 1 and gid in (1, 2, 3):
+        # Records are appended in sequence order; a seq jump means the window
+        # is corrupted or truncated, so stop rather than mis-parsing.
+        if next_seq is not None and seq != next_seq:
+            break
+        next_seq = (seq + 1) % 256
+
+        if eid == 1:
+            # Raw detector sample blocks: uint32 sample count + samples.
+            if gid in (1, 2, 3):
                 if length - pos < 6:
                     break
                 samples, _ms = struct.unpack_from("<HI", data, pos)
@@ -61,10 +75,13 @@ def decode_data_buf(data: bytes) -> dict[str, Any]:
         if gid == GRP_REALTIME:
             if length - pos < 15:
                 break
-            count_rate, dose_rate_rh = struct.unpack_from("<ff", data, pos)
+            count_rate, dose_rate_rh, _c_err, _d_err, _flags, rt_flags = struct.unpack_from(
+                "<ffHHHB", data, pos
+            )
             pos += 15
             result["count_rate"] = count_rate
             result["dose_rate_rh"] = dose_rate_rh
+            result["realtime_flags"] = rt_flags
         elif gid == GRP_RAW_OR_DOSE:
             if length - pos < 8:
                 break
@@ -72,10 +89,18 @@ def decode_data_buf(data: bytes) -> dict[str, Any]:
             pos += 8
             result["raw_count_rate"] = raw_cps
             result["raw_dose_rate_rh"] = raw_dose_rh
-        elif gid == GRP_DOSE_DB:
-            if length - pos < 18:
+        elif gid in (GRP_DOSE_DB, GRP_USER, GRP_SCHEDULE):
+            # DoseRateDB / UserData / ScheduleData share the same layout (16 bytes).
+            if length - pos < 16:
                 break
-            pos += 18
+            count, count_rate, dose_rate_rh, _err, _flags = struct.unpack_from(
+                "<IffHH", data, pos
+            )
+            pos += 16
+            if gid in (GRP_DOSE_DB, GRP_USER):
+                result["count_rate"] = count_rate
+                result["dose_rate_rh"] = dose_rate_rh
+                result["window_count"] = count
         elif gid == GRP_RARE:
             if length - pos < 14:
                 break
@@ -89,17 +114,6 @@ def decode_data_buf(data: bytes) -> dict[str, Any]:
             # The firmware occasionally reports charge 0; treat it as unknown.
             if charge_raw > 0:
                 result["battery"] = charge_raw / 100.0
-        elif gid == GRP_USER:
-            # GRP_DoseCounter on RC-103: uint32 accumulated dose in µR + flags.
-            if length - pos < 6:
-                break
-            dose_ur, _flags = struct.unpack_from("<IH", data, pos)
-            pos += 6
-            result["accumulated_ur"] = float(dose_ur)
-        elif gid == GRP_SCHEDULE:
-            if length - pos < 18:
-                break
-            pos += 18
         elif gid == GRP_ACCEL:
             if length - pos < 6:
                 break
@@ -107,11 +121,18 @@ def decode_data_buf(data: bytes) -> dict[str, Any]:
         elif gid == GRP_EVENT:
             if length - pos < 4:
                 break
+            event, _param, _flags = struct.unpack_from("<BBH", data, pos)
             pos += 4
+            result["last_event"] = event
         elif gid in (GRP_RAW_CPS, GRP_RAW_DOSE):
             if length - pos < 6:
                 break
+            value, _flags = struct.unpack_from("<fH", data, pos)
             pos += 6
+            if gid == GRP_RAW_CPS:
+                result["raw_count_rate"] = value
+            else:
+                result["raw_dose_rate_rh"] = value
         else:
             break
 

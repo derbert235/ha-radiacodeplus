@@ -192,17 +192,14 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
                 if buffered.get("battery") is not None:
                     data.battery = buffered["battery"]
         else:
-            # Firmware without real-time registers (e.g. RC-103 fw 4.14,
+            # Firmware without real-time registers (e.g. RC-103 fw 4.14/4.15,
             # RC-100 fw 3.x): count rate, dose and battery come from DATA_BUF.
             buffered = await client.read_data_buf()
             if buffered.get("count_rate") is not None:
                 data.count_rate = buffered["count_rate"]
             if buffered.get("dose_rate_rh") is not None:
                 data.dose_rate_urh = buffered["dose_rate_rh"] * _R_TO_UR
-            if buffered.get("accumulated_ur") is not None:
-                # GRP_DoseCounter already stores microRoentgen.
-                data.accumulated_dose_ur = buffered["accumulated_ur"]
-            elif buffered.get("accumulated_dose_r") is not None:
+            if buffered.get("accumulated_dose_r") is not None:
                 data.accumulated_dose_ur = buffered["accumulated_dose_r"] * _R_TO_UR
             if buffered.get("battery") is not None:
                 now = time.monotonic()
@@ -236,6 +233,17 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
                     and data.count_rate >= limits["l2_cps"])
             )
 
+        LOGGER.debug(
+            "Update: count_rate=%s cps, dose_rate=%s µR/h, accumulated=%s µR, "
+            "temp=%s °C, battery=%s %%, alarm1=%s, alarm2=%s",
+            data.count_rate,
+            data.dose_rate_urh,
+            data.accumulated_dose_ur,
+            data.temperature,
+            data.battery,
+            data.alarm_level_1,
+            data.alarm_level_2,
+        )
         self._cached = data
         return data
 
