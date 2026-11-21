@@ -3,7 +3,13 @@
 # Alarm-/Connect-Icons, große Zahl (Zählrate in CPS), ±-Unsicherheit,
 # Batterie-Balken rechts. Dazu das 128-Kanal-Spektrum als LED-Matrix.
 #
-# Entity-IDs an den eigenen Gerätenamen anpassen (Standard "radiacode").
+# Die Entity-IDs wurden per MCP aus der HA-Instanz ausgelesen:
+#   Gerät "RadiaCode-103#RC-103-008574" im Bereich "Office"
+#   → Präfix "office_radiacode_103_rc_103_008574"
+# Falls dein Gerät anders heißt oder in einem anderen Bereich liegt, passe
+# nur die Variable p an – die Karten finden die deutschen Entity-Namen
+# (Zählrate, Dosisrate, ...); die englischen IDs sind als Fallback enthalten.
+#
 # Einbinden: Lovelace → Dashboard bearbeiten → "Rohkonfiguration (YAML)".
 
 type: sections
@@ -15,15 +21,25 @@ sections:
         heading: Display (Original-Look)
       - type: markdown
         content: |
-          {% set spectrum = 'sensor.radiacode_spectrum_total_counts' %}
-          {% set count = states('sensor.radiacode_count_rate') | float(0) %}
-          {% set dose = states('sensor.radiacode_dose_rate') | float(0) %}
-          {% set batt = states('sensor.radiacode_battery') | int(0) %}
-          {% set temp = states('sensor.radiacode_device_temperature') | float(0) %}
-          {% set alarm = states('binary_sensor.radiacode_alarm_level_1') == 'on' %}
-          {% set online = state_attr('sensor.radiacode_count_rate', 'device_online') %}
+          {% set p = 'office_radiacode_103_rc_103_008574' %}
+          {% set count = 'sensor.' ~ p ~ '_zahlrate' %}
+          {% if count not in states %}{% set count = 'sensor.' ~ p ~ '_count_rate' %}{% endif %}
+          {% set dose = 'sensor.' ~ p ~ '_dosisrate' %}
+          {% if dose not in states %}{% set dose = 'sensor.' ~ p ~ '_dose_rate' %}{% endif %}
+          {% set batt = 'sensor.' ~ p ~ '_batterie' %}
+          {% if batt not in states %}{% set batt = 'sensor.' ~ p ~ '_battery' %}{% endif %}
+          {% set temp = 'sensor.' ~ p ~ '_geratetemperatur' %}
+          {% if temp not in states %}{% set temp = 'sensor.' ~ p ~ '_device_temperature' %}{% endif %}
+          {% set spectrum = 'sensor.' ~ p ~ '_spektrum_gesamtkennzahlen' %}
+          {% if spectrum not in states %}{% set spectrum = 'sensor.' ~ p ~ '_spectrum_total_counts' %}{% endif %}
+          {% set alarm = states('binary_sensor.' ~ p ~ '_alarm_stufe_1') == 'on' %}
+          {% set online = state_attr(count, 'device_online') %}
+          {% set cps = states(count) | float(0) %}
+          {% set doseval = states(dose) | float(0) %}
+          {% set battval = states(batt) | int(0) %}
+          {% set tempval = states(temp) | float(0) %}
           {% set total = states(spectrum) | float(0) %}
-          {% set txt = '%.2f' | format(count) %}
+          {% set txt = '%.2f' | format(cps) %}
           {% set font = {'0': '111101101101111', '1': '001001001001001', '2': '111001111100111', '3': '111001111001111', '4': '101101111001001', '5': '100100111001111', '6': '100100111101111', '7': '111001010010010', '8': '111101111101111', '9': '111101111001111', '.': '000000000000010'} %}
           {% set ns = namespace(l0='', l1='', l2='', l3='', l4='') %}
           {% for ch in txt %}
@@ -36,28 +52,31 @@ sections:
           {% endfor %}
           ```
           🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩
-          🟩 {{ now().strftime('%H:%M') }}  {{ temp | round(0) | int }}°C  {{ '🔊' if alarm else '🔇' }}  {{ '📶' if online else '❌' }}  🔒  🔋 {{ batt }}%   🟩
-          🟩 {{ ns.l0 | replace('1', '⬛') | replace('0', '🟩') }}  {{ '⬛⬛⬛⬛⬛' if batt >= 80 else '🟩🟩🟩🟩🟩' }}  🟩
-          🟩 {{ ns.l1 | replace('1', '⬛') | replace('0', '🟩') }}  {{ '⬛⬛⬛⬛⬛' if batt >= 60 else '🟩🟩🟩🟩🟩' }}  🟩
-          🟩 {{ ns.l2 | replace('1', '⬛') | replace('0', '🟩') }}  {{ '⬛⬛⬛⬛⬛' if batt >= 40 else '🟩🟩🟩🟩🟩' }}  🟩
-          🟩 {{ ns.l3 | replace('1', '⬛') | replace('0', '🟩') }}  {{ '⬛⬛⬛⬛⬛' if batt >= 20 else '🟩🟩🟩🟩🟩' }}  🟩
+          🟩 {{ now().strftime('%H:%M') }}  {{ tempval | round(0) | int }}°C  {{ '🔊' if alarm else '🔇' }}  {{ '📶' if online else '❌' }}  🔒  🔋 {{ battval }}%   🟩
+          🟩 {{ ns.l0 | replace('1', '⬛') | replace('0', '🟩') }}  {{ '⬛⬛⬛⬛⬛' if battval >= 80 else '🟩🟩🟩🟩🟩' }}  🟩
+          🟩 {{ ns.l1 | replace('1', '⬛') | replace('0', '🟩') }}  {{ '⬛⬛⬛⬛⬛' if battval >= 60 else '🟩🟩🟩🟩🟩' }}  🟩
+          🟩 {{ ns.l2 | replace('1', '⬛') | replace('0', '🟩') }}  {{ '⬛⬛⬛⬛⬛' if battval >= 40 else '🟩🟩🟩🟩🟩' }}  🟩
+          🟩 {{ ns.l3 | replace('1', '⬛') | replace('0', '🟩') }}  {{ '⬛⬛⬛⬛⬛' if battval >= 20 else '🟩🟩🟩🟩🟩' }}  🟩
           🟩 {{ ns.l4 | replace('1', '⬛') | replace('0', '🟩') }}  ⬛⬛⬛⬛⬛  🟩
           🟩 CPS   {{ ('±' + ((100 / (total ** 0.5)) | round(1) | string) + ' %') if total > 0 else '' }}      🟩
-          🟩 Dosis: {{ dose }} µR/h                                     🟩
+          🟩 Dosis: {{ doseval }} µR/h                                     🟩
           🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩🟩
           ```
       - type: markdown
         content: |
           Das ±-Prozent wird aus der Poisson-Statistik der gezählten Events
           berechnet (1/√N), wie es das Gerät selbst macht. ⬛ = leuchtendes
-          Pixel, 🟩 = LCD-Hintergrund.
+          Pixel, 🟩 = LCD-Hintergrund. 💤 = Gerät schläft, letzte Werte bleiben
+          sichtbar.
   - column_span: 1
     cards:
       - type: heading
         heading: Spektrum als LED-Matrix
       - type: markdown
         content: |
-          {% set spectrum = 'sensor.radiacode_spectrum_total_counts' %}
+          {% set p = 'office_radiacode_103_rc_103_008574' %}
+          {% set spectrum = 'sensor.' ~ p ~ '_spektrum_gesamtkennzahlen' %}
+          {% if spectrum not in states %}{% set spectrum = 'sensor.' ~ p ~ '_spectrum_total_counts' %}{% endif %}
           {% set counts = state_attr(spectrum, 'counts') %}
           {% if counts %}
           {% set m = counts | max %}
@@ -74,6 +93,8 @@ sections:
           {{ ns.rows }}
           ```
           🟩 = dunkel · 🟨 = niedrig · 🟧 = mittel · 🟥 = hoch · 🟦 = Peak-Kanal
+          {% else %}
+          Noch kein Spektrum empfangen – Gerät schläft oder ist nicht verbunden.
           {% endif %}
   - column_span: 1
     cards:
@@ -81,7 +102,9 @@ sections:
         heading: Geräte-Identität
       - type: markdown
         content: |
-          {% set base = 'sensor.radiacode_count_rate' %}
+          {% set p = 'office_radiacode_103_rc_103_008574' %}
+          {% set base = 'sensor.' ~ p ~ '_zahlrate' %}
+          {% if base not in states %}{% set base = 'sensor.' ~ p ~ '_count_rate' %}{% endif %}
           ```
           Name:       {{ state_attr(base, 'device_name') or '—' }}
           Modell:     {{ state_attr(base, 'model') or '—' }}
@@ -95,25 +118,26 @@ sections:
           {% endif %}
       - type: entities
         entities:
-          - entity: button.radiacode_reset_accumulated_dose
-          - entity: button.radiacode_reset_spectrum
+          - entity: button.office_radiacode_103_rc_103_008574_akkumulierte_dosis_zurucksetzen
+          - entity: button.office_radiacode_103_rc_103_008574_spektrum_zurucksetzen
   - column_span: 1
     cards:
       - type: heading
         heading: Werte
       - type: gauge
-        entity: sensor.radiacode_dose_rate
+        entity: sensor.office_radiacode_103_rc_103_008574_dosisrate
         min: 0
         max: 10
       - type: entities
         entities:
-          - entity: sensor.radiacode_count_rate
-          - entity: sensor.radiacode_accumulated_dose
-          - entity: sensor.radiacode_battery
-          - entity: sensor.radiacode_device_temperature
-          - entity: binary_sensor.radiacode_alarm_level_1
-          - entity: binary_sensor.radiacode_alarm_level_2
+          - entity: sensor.office_radiacode_103_rc_103_008574_zahlrate
+          - entity: sensor.office_radiacode_103_rc_103_008574_dosisrate
+          - entity: sensor.office_radiacode_103_rc_103_008574_akkumulierte_dosis
+          - entity: sensor.office_radiacode_103_rc_103_008574_batterie
+          - entity: sensor.office_radiacode_103_rc_103_008574_geratetemperatur
+          - entity: binary_sensor.office_radiacode_103_rc_103_008574_alarm_stufe_1
+          - entity: binary_sensor.office_radiacode_103_rc_103_008574_alarm_stufe_2
       - type: entities
         entities:
-          - entity: button.radiacode_reset_accumulated_dose
-          - entity: button.radiacode_reset_spectrum
+          - entity: button.office_radiacode_103_rc_103_008574_akkumulierte_dosis_zurucksetzen
+          - entity: button.office_radiacode_103_rc_103_008574_spektrum_zurucksetzen

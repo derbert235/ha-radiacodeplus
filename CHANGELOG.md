@@ -10,6 +10,11 @@
   (z. B. 4.15) werden Dosis, Akkumulation und Batterie automatisch aus dem
   `DATA_BUF`-Stream ergänzt.
 - Temperatur wird auf 2 Nachkommastellen gerundet; Dosis auf 4.
+- `examples/led_display.yaml` an die reale Instanz angepasst (per MCP ausgelesen):
+  Präfix `office_radiacode_103_rc_103_008574`, deutsche Entity-IDs
+  (`_zahlrate`, `_dosisrate`, `_akkumulierte_dosis`, `_batterie`,
+  `_geratetemperatur`, `_spektrum_gesamtkennzahlen`, `_alarm_stufe_1/2`),
+  automatischer Fallback auf die englischen IDs.
 
 ## 0.4.0
 

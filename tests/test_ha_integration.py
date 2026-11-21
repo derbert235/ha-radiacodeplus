@@ -371,7 +371,7 @@ async def main() -> None:
     ]
     check(bool(markdown_cards), "LCD dashboard has markdown cards")
     for card in markdown_cards:
-        content = card["content"].replace("radiacode_", f"{slug}_")
+        content = card["content"].replace("office_radiacode_103_rc_103_008574", slug)
         try:
             rendered = Template(content, hass).async_render()
         except Exception as exc:  # noqa: BLE001
