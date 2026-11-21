@@ -99,24 +99,32 @@ class RadiaCodeSensor(RadiaCodeEntity, SensorEntity):
             self._attr_native_value = data.count_rate
         elif key == "dose_rate":
             value = data.dose_rate_urh
-            self._attr_native_value = (
-                value * _UFH_TO_USVH if self.coordinator.dose_unit == DOSE_UNIT_USV else value
-            )
+            if value is not None:
+                if self.coordinator.dose_unit == DOSE_UNIT_USV:
+                    value *= _UFH_TO_USVH
+                self._attr_native_value = round(value, 4)
+            else:
+                self._attr_native_value = None
             self._attr_native_unit_of_measurement = (
                 DOSE_UNIT_USV if self.coordinator.dose_unit == DOSE_UNIT_USV else DOSE_UNIT_UR
             )
         elif key == "accumulated_dose":
             value = data.accumulated_dose_ur
-            if self.coordinator.dose_unit == DOSE_UNIT_USV:
-                self._attr_native_value = value * _UFH_TO_USVH
-                self._attr_native_unit_of_measurement = DOSE_UNIT_USV_TOTAL
+            if value is not None:
+                if self.coordinator.dose_unit == DOSE_UNIT_USV:
+                    value *= _UFH_TO_USVH
+                self._attr_native_value = round(value, 4)
             else:
-                self._attr_native_value = value
-                self._attr_native_unit_of_measurement = DOSE_UNIT_UR_TOTAL
+                self._attr_native_value = None
+            self._attr_native_unit_of_measurement = (
+                DOSE_UNIT_USV_TOTAL if self.coordinator.dose_unit == DOSE_UNIT_USV else DOSE_UNIT_UR_TOTAL
+            )
         elif key == "battery":
             self._attr_native_value = round(data.battery) if data.battery is not None else None
         elif key == "temperature":
-            self._attr_native_value = data.temperature
+            self._attr_native_value = (
+                round(data.temperature, 2) if data.temperature is not None else None
+            )
         elif key == "spectrum":
             spectrum: SpectrumData | None = data.spectrum
             if spectrum is None:

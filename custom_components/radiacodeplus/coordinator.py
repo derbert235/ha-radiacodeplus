@@ -185,12 +185,31 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
             data.accumulated_dose_ur = realtime["accumulated_ur"]
             data.temperature = realtime["temperature"]
 
-            now = time.monotonic()
-            if now - self._last_battery_read >= self._battery_interval:
-                self._last_battery_read = now
+            # Some firmware (e.g. 4.15 RC-103) exposes CPS but not the dose
+            # registers - top up dose, accumulated dose and battery from the
+            # buffered DATA_BUF stream.
+            if (
+                data.dose_rate_urh is None
+                or data.accumulated_dose_ur is None
+                or data.battery is None
+            ):
                 buffered = await client.read_data_buf()
-                if buffered.get("battery") is not None:
+                if data.dose_rate_urh is None and buffered.get("dose_rate_rh") is not None:
+                    data.dose_rate_urh = buffered["dose_rate_rh"] * _R_TO_UR
+                if (
+                    data.accumulated_dose_ur is None
+                    and buffered.get("accumulated_dose_r") is not None
+                ):
+                    data.accumulated_dose_ur = buffered["accumulated_dose_r"] * _R_TO_UR
+                if data.battery is None and buffered.get("battery") is not None:
                     data.battery = buffered["battery"]
+            else:
+                now = time.monotonic()
+                if now - self._last_battery_read >= self._battery_interval:
+                    self._last_battery_read = now
+                    buffered = await client.read_data_buf()
+                    if buffered.get("battery") is not None:
+                        data.battery = buffered["battery"]
         else:
             # Firmware without real-time registers (e.g. RC-103 fw 4.14/4.15,
             # RC-100 fw 3.x): count rate, dose and battery come from DATA_BUF.

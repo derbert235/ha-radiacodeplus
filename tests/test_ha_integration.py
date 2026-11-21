@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import re
 import shutil
+import struct
 import sys
 import unicodedata
 from datetime import timedelta
@@ -67,6 +68,22 @@ class FakeClientNoAlarm(FakeClient):
         super().__init__(device, registers, firmware)
 
 
+class FakeClientPartialRegisters(FakeClient):
+    """Real RC-103 firmware 4.15: CPS + TEMP exist, dose registers are missing.
+
+    Regression test for the sensor-platform crash when dose values are None
+    ("unsupported operand type(s) for *: 'NoneType' and 'float'").
+    """
+
+    def __init__(self, device=None, registers=None, firmware=None):
+        if registers is None:
+            registers = {
+                const.VSFR_CPS: 12,
+                const.VSFR_TEMP_degC: struct.unpack("<I", struct.pack("<f", 22.4))[0],
+            }
+        super().__init__(device, registers, firmware)
+
+
 class FakeBleDevice:
     """Stands in for a bleak BLEDevice discovered by Home Assistant."""
 
@@ -97,6 +114,7 @@ def find_real_device(hass) -> object | None:
 async def main() -> None:
     live = "--live" in sys.argv
     no_alarms = "--no-alarms" in sys.argv
+    partial = "--partial-registers" in sys.argv
     if CONFIG_DIR.exists():
         shutil.rmtree(CONFIG_DIR)
     CONFIG_DIR.mkdir(parents=True)
@@ -147,7 +165,12 @@ async def main() -> None:
         name = advertisement.name or "RadiaCode"
         print(f"Live device: {name} ({address})")
     else:
-        protocol.BleakClient = FakeClientNoAlarm if no_alarms else FakeClient
+        if partial:
+            protocol.BleakClient = FakeClientPartialRegisters
+        elif no_alarms:
+            protocol.BleakClient = FakeClientNoAlarm
+        else:
+            protocol.BleakClient = FakeClient
         bluetooth.async_ble_device_from_address = (
             lambda hass, address, connectable=False: FakeBleDevice()
         )
@@ -159,6 +182,15 @@ async def main() -> None:
 
     expected = dict(EXPECTED)
     if no_alarms:
+        expected[f"binary_sensor.{slug}_alarm_level_1"] = ("unknown", "")
+        expected[f"binary_sensor.{slug}_alarm_level_2"] = ("unknown", "")
+    if partial:
+        # Device with only CPS + TEMP registers: dose/battery are topped up
+        # from DATA_BUF, all ten entities must still be created.
+        expected[f"sensor.{slug}_count_rate"] = ("12.0", "cps")
+        expected[f"sensor.{slug}_dose_rate"] = ("0.3", "µSv/h")
+        expected[f"sensor.{slug}_accumulated_dose"] = ("1.08", "µSv")
+        expected[f"sensor.{slug}_device_temperature"] = ("22.4", "°C")
         expected[f"binary_sensor.{slug}_alarm_level_1"] = ("unknown", "")
         expected[f"binary_sensor.{slug}_alarm_level_2"] = ("unknown", "")
 
@@ -293,7 +325,7 @@ async def main() -> None:
         f"     coordinator: interval={coordinator.update_interval} "
         f"last_success={coordinator.last_update_success} dose_unit={coordinator.dose_unit}"
     )
-    if not live:
+    if not live and not partial:
         dose_state = hass.states.get(f"sensor.{slug}_dose_rate")
         check(
             dose_state is not None

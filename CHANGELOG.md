@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.1
+
+- **Fix:** Die Sensor-Plattform konnte nicht eingerichtet werden, wenn die
+  Firmware Dosiswerte nicht liefert (`NoneType * float` in `sensor.py`) –
+  dadurch fehlten alle sechs Mess-Sensoren. Die Plattform richtet jetzt immer
+  alle Entities ein; fehlende Werte erscheinen als `unknown`.
+- **Fix:** Bei Firmware mit Realtime-Registern, aber ohne Dosis-Register
+  (z. B. 4.15) werden Dosis, Akkumulation und Batterie automatisch aus dem
+  `DATA_BUF`-Stream ergänzt.
+- Temperatur wird auf 2 Nachkommastellen gerundet; Dosis auf 4.
+
 ## 0.4.0
 
 - Abfrageintervall (1–600 s, Standard **60 s**) ist direkt im Einrichtungs-Assistenten einstellbar.
