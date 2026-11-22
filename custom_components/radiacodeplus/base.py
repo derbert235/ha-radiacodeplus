@@ -40,6 +40,7 @@ class RadiaCodeEntity(CoordinatorEntity[RadiaCodeCoordinator]):
             "serial_number": info.serial if info else None,
             "bluetooth_address": self._entry.data.get("address"),
             "device_online": self.coordinator.last_update_success,
+            "data_buf_records": self.coordinator.data_buf_records,
         }
 
     @property

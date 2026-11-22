@@ -371,13 +371,13 @@ async def main() -> None:
     ]
     check(bool(markdown_cards), "LCD dashboard has markdown cards")
     for card in markdown_cards:
-        content = card["content"].replace("office_radiacode_103_rc_103_008574", slug)
+        content = card["content"].replace("treppe_radiacode_103_rc_103_008574", slug)
         try:
             rendered = Template(content, hass).async_render()
         except Exception as exc:  # noqa: BLE001
             check(False, f"markdown card failed to render: {exc}")
             continue
-        if "range(8)" in content:
+        if "range(7, -1, -1)" in content or "range(8)" in content:
             rows = [
                 line for line in rendered.splitlines()
                 if line and set(line) <= set("🟩🟨🟧🟥🟦")
@@ -391,9 +391,10 @@ async def main() -> None:
             if not live:
                 check("12345678-ABCDEF00" in rendered, "identity card shows the serial number")
                 check("4.15" in rendered, "identity card shows the firmware version")
-        elif "namespace(" in content:
+        elif "format(cps)" in content:
             check("CPS" in rendered, "LCD panel shows the CPS label")
-            check("⬛⬛⬛⬛⬛" in rendered, "LCD panel shows the battery bar")
+            check("🔋" in rendered, "LCD panel shows the battery indicator")
+            check("⬛" in rendered or "🟩" in rendered, "LCD panel draws a pixel battery bar")
             check("±" in rendered, "LCD panel shows the ± uncertainty")
             check("°C" in rendered, "LCD panel shows the temperature")
 

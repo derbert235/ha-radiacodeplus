@@ -126,6 +126,7 @@ python3 tools/debug_raw.py                            # Rohprotokoll mitschneide
 - **Dosisrate unplausibly hoch/niedrig:** Das Gerät speichert intern µR. 100 µR = 1 µSv. In den Optionen die Einheit umstellen.
 - **Verbindung bricht ab:** BLE ist empfindlich; die Integration trennt und verbindet automatisch. Reichweite/Interferenzen prüfen.
 - **Firmware zu alt (< 4.8):** Dann werden Zählrate, Dosis und Batterie aus `DATA_BUF` gelesen (getestet mit RC-103, Firmware 4.14/4.15); die Alarm-Sensoren existieren immer, zeigen `unknown`, wenn im Gerät keine Alarm-Register gesetzt sind.
+- **Batterie und Akkumulierte Dosis bleiben `unknown`:** Diese beiden Werte gibt es nur im `RareData`-Record von `DATA_BUF` –kein Register. Das Gerät schreibt ihn sehr selten (ca. einmal pro Minute, teils nur alle mehreren Minuten) und liefert pro Anfrage nur ein ~1 KB-Fenster. Die Integration liest deshalb mehrere Fenster hintereinander, solange die Werte fehlen, und merkt sich danach den letzten bekannten Wert. Zur Diagnose: Entity **Zählrate** öffnen → Attribute → `data_buf_records`. Steht dort nur `["RealTimeData", "RawData"]`, hat das Gerät in diesem Fenster keinen `RareData`-Record geschickt; Abfrageintervall verkürzen oder am Gerät die Taste drücken (Gerät wachen lassen), bis `RareData` erscheint.
 
 ## Protokoll (Kurzfassung)
 

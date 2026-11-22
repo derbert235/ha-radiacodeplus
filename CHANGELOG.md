@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.4.2
+
+- **DATA_BUF-Entwässerung:** `read_data_buf()` liest jetzt mehrere ~1 KB-Fenster
+  hintereinander (bis zu 3), solange Batterie oder akkumulierte Dosis noch
+  unbekannt sind. Der `seq`-Zähler wird geprüft: sendet das Gerät dasselbe
+  Fenster erneut, bricht die Schleife sofort ab (keine unnötigen BLE-Reads).
+- **RareData-Diagnose:** Jedes Entity exposing hat jetzt das Attribut
+  `data_buf_records` (z. B. `["RealTimeData", "RawData", "RareData"]`). Damit
+  lässt sich in Home Assistant direkt sehen, ob das Gerät Batterie/Akkumulation
+  überhaupt liefert.
+- **Coordinator aufgeräumt:** ein einheitlicher Pfad für Realtime-Register und
+  DATA_BUF-Auffüllung; Werte aus VSFR-Registern werden nicht mehr von
+  DATA_BUF-Records überschrieben.
+- Dashboard: LCD-Rahmen wird dynamisch berechnet, Batterie-Balken korrigiert
+  (5 Reihen statt hartcodierter Voll-Reihe), Spektrum-Matrix mit √-Skala,
+  Peak-Kanal- und Peak-Energie-Info.
+- Tests: Mock-Protokoll testet Fenster-Entwässerung und "Fenster wiederholt sich"
+  (8 pytest-Tests + 3 HA-Integrationsläufe grün).
+
 ## 0.4.1
 
 - **Fix:** Die Sensor-Plattform konnte nicht eingerichtet werden, wenn die

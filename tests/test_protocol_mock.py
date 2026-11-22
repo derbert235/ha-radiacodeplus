@@ -68,6 +68,11 @@ class FakeClient:
             firmware = getattr(device, "firmware", (4, 15))
         self.registers = registers
         self.firmware = firmware  # (major, minor)
+        # A real device hands DATA_BUF out in ~1 KB windows; devices that carry
+        # `data_buf_windows` replay those windows one read at a time.
+        self._data_buf_windows = list(getattr(device, "data_buf_windows", None) or [])
+        self._data_buf_repeat = getattr(device, "data_buf_repeat", False)
+        self.data_buf_reads = 0
         self._handler = None
         self._req_buf = b""
 
@@ -137,7 +142,14 @@ class FakeClient:
             if vs_id == const.VS_CONFIGURATION:
                 data = CONFIG_TEXT.encode("cp1251")
             elif vs_id == const.VS_DATA_BUF:
-                data = DATA_BUF_BUF
+                self.data_buf_reads += 1
+                if self._data_buf_windows:
+                    if self._data_buf_repeat:
+                        data = self._data_buf_windows[0]
+                    else:
+                        data = self._data_buf_windows.pop(0)
+                else:
+                    data = DATA_BUF_BUF
             elif vs_id == const.VS_SPECTRUM:
                 data = SPECTRUM_DATA
             else:
@@ -162,6 +174,28 @@ class FakeClient:
             return struct.pack("<I", 1)
 
         raise AssertionError(f"unexpected command {command:#06x}")
+
+# A real device hands out DATA_BUF in windows of roughly one kilobyte. The
+# RareData record (battery, accumulated dose) can sit in the *next* window,
+# behind the big raw detector blocks - the drain loop has to walk forward.
+DATA_BUF_WINDOW_1 = (
+    struct.pack("<BBBi", 48, 0, 0, 0) + struct.pack("<ffHHHB", 8.2, 1.03e-5, 5, 7, 0, 0)
+    + struct.pack("<BBBi", 49, 1, 1, 10)
+    + struct.pack("<HI", 123, 5000)
+    + b"\x00" * (123 * 8)
+)
+DATA_BUF_WINDOW_2 = (
+    struct.pack("<BBBi", 50, 0, 3, 40) + struct.pack("<IfHHH", 3600, 1.08e-4, 4111, 8700, 0)
+)
+
+
+class FakeDevice:
+    """Fake BLE device carrying registers, firmware and DATA_BUF windows."""
+
+    def __init__(self, registers, firmware=(4, 15), data_buf_windows=None):
+        self.registers = registers
+        self.firmware = firmware
+        self.data_buf_windows = data_buf_windows
 
 
 async def run() -> None:
@@ -223,6 +257,35 @@ async def run() -> None:
     assert abs(temperature - 23.16) < 1e-6
     await client.disconnect()
     print("OK: DATA_BUF + temperature-only path")
+
+    # --- DATA_BUF arrives in windows: RareData is in the second window ---
+    client = protocol.RadiaCodeBLE(
+        FakeDevice(TEMP_ONLY_REGISTERS, (4, 15), [DATA_BUF_WINDOW_1, DATA_BUF_WINDOW_2])
+    )
+    await client.connect()
+    info = await client.probe()
+    assert info.modern is False
+
+    buf = await client.read_data_buf(max_chunks=3, delay=0)
+    assert abs(buf["count_rate"] - 8.2) < 1e-6, buf
+    assert buf["battery"] == 87.0, buf
+    assert abs(buf["accumulated_dose_r"] - 1.08e-4) < 1e-9, buf
+    assert abs(buf["temperature"] - 21.11) < 1e-6, buf
+    assert buf["records"] == ["RealTimeData", "RawData", "RareData"], buf["records"]
+    assert client._client.data_buf_reads == 2, f"expected 2 reads, got {client._client.data_buf_reads}"
+    await client.disconnect()
+    print("OK: DATA_BUF drain across windows")
+
+    # --- Firmware that replays the same window: the drain loop must stop early ---
+    device = FakeDevice(TEMP_ONLY_REGISTERS, (4, 15), [DATA_BUF_WINDOW_1])
+    device.data_buf_repeat = True
+    client = protocol.RadiaCodeBLE(device)
+    await client.connect()
+    buf = await client.read_data_buf(max_chunks=3, delay=0)
+    assert abs(buf["count_rate"] - 8.2) < 1e-6, buf
+    assert client._client.data_buf_reads == 2, f"expected 2 reads, got {client._client.data_buf_reads}"
+    await client.disconnect()
+    print("OK: DATA_BUF replay window detected")
 
     # --- Firmware 3.x: no VSFR registers at all ---
     client = protocol.RadiaCodeBLE(FakeClient(registers=NO_REGISTERS, firmware=(3, 5)))

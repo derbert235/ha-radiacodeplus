@@ -28,9 +28,30 @@ GRP_EVENT = 7
 GRP_RAW_CPS = 8
 GRP_RAW_DOSE = 9
 
+# Human readable names, used for the "records" diagnostic the coordinator
+# exposes as an entity attribute.
+GROUP_NAMES = {
+    GRP_REALTIME: "RealTimeData",
+    GRP_RAW_OR_DOSE: "RawData",
+    GRP_DOSE_DB: "DoseRateDB",
+    GRP_RARE: "RareData",
+    GRP_USER: "UserData",
+    GRP_SCHEDULE: "ScheduleData",
+    GRP_ACCEL: "AccelData",
+    GRP_EVENT: "Event",
+    GRP_RAW_CPS: "RawCountRate",
+    GRP_RAW_DOSE: "RawDoseRate",
+}
 
-def decode_data_buf(data: bytes) -> dict[str, Any]:
-    """Decode the DATA_BUF record stream and return the latest values found.
+
+def decode_data_buf_records(data: bytes) -> list[dict[str, Any]]:
+    """Decode the DATA_BUF record stream into one dict per record.
+
+    Records are returned in the order the firmware stores them, oldest first
+    (the sequence number increases with position). Splitting the stream into
+    records lets the caller merge several reads: the firmware only hands out
+    about one kilobyte of the buffer per request, so the RareData record
+    (battery, accumulated dose) can sit behind the large raw detector blocks.
 
     Record layout (cross-checked with the cdump/radiacode reference decoder,
     firmware 4.14/4.15, RC-103 and RC-100): header ``seq, eid, gid, ts_offset``
@@ -47,13 +68,13 @@ def decode_data_buf(data: bytes) -> dict[str, Any]:
     - gid 8/9 RawCountRate / RawDoseRate ``<fH``
     - eid 1 gid 1/2/3: raw detector sample blocks (skipped)
     """
-    result: dict[str, Any] = {}
+    records: list[dict[str, Any]] = []
     pos = 0
     length = len(data)
     next_seq: int | None = None
 
     while length - pos >= 7:
-        seq, eid, gid, _ts_offset = struct.unpack("<BBBi", data[pos : pos + 7])
+        seq, eid, gid, ts_offset = struct.unpack("<BBBi", data[pos : pos + 7])
         pos += 7
 
         # Records are appended in sequence order; a seq jump means the window
@@ -63,14 +84,19 @@ def decode_data_buf(data: bytes) -> dict[str, Any]:
         next_seq = (seq + 1) % 256
 
         if eid == 1:
-            # Raw detector sample blocks: uint32 sample count + samples.
+            # Raw detector sample blocks: uint32 sample count + samples. They
+            # carry no values but still occupy a sequence number, so keep them
+            # in the list to let callers check that the next window continues.
             if gid in (1, 2, 3):
                 if length - pos < 6:
                     break
                 samples, _ms = struct.unpack_from("<HI", data, pos)
                 pos += 6 + {1: 8, 2: 16, 3: 14}[gid] * samples
+                records.append({"seq": seq, "eid": eid, "gid": gid, "ts_offset": ts_offset})
                 continue
             break
+
+        record: dict[str, Any] = {"seq": seq, "eid": eid, "gid": gid, "ts_offset": ts_offset}
 
         if gid == GRP_REALTIME:
             if length - pos < 15:
@@ -79,16 +105,16 @@ def decode_data_buf(data: bytes) -> dict[str, Any]:
                 "<ffHHHB", data, pos
             )
             pos += 15
-            result["count_rate"] = count_rate
-            result["dose_rate_rh"] = dose_rate_rh
-            result["realtime_flags"] = rt_flags
+            record["count_rate"] = count_rate
+            record["dose_rate_rh"] = dose_rate_rh
+            record["realtime_flags"] = rt_flags
         elif gid == GRP_RAW_OR_DOSE:
             if length - pos < 8:
                 break
             raw_cps, raw_dose_rh = struct.unpack_from("<ff", data, pos)
             pos += 8
-            result["raw_count_rate"] = raw_cps
-            result["raw_dose_rate_rh"] = raw_dose_rh
+            record["raw_count_rate"] = raw_cps
+            record["raw_dose_rate_rh"] = raw_dose_rh
         elif gid in (GRP_DOSE_DB, GRP_USER, GRP_SCHEDULE):
             # DoseRateDB / UserData / ScheduleData share the same layout (16 bytes).
             if length - pos < 16:
@@ -98,9 +124,9 @@ def decode_data_buf(data: bytes) -> dict[str, Any]:
             )
             pos += 16
             if gid in (GRP_DOSE_DB, GRP_USER):
-                result["count_rate"] = count_rate
-                result["dose_rate_rh"] = dose_rate_rh
-                result["window_count"] = count
+                record["count_rate"] = count_rate
+                record["dose_rate_rh"] = dose_rate_rh
+                record["window_count"] = count
         elif gid == GRP_RARE:
             if length - pos < 14:
                 break
@@ -108,12 +134,12 @@ def decode_data_buf(data: bytes) -> dict[str, Any]:
                 "<IfHHH", data[pos : pos + 14]
             )
             pos += 14
-            result["accumulated_duration_s"] = duration
-            result["accumulated_dose_r"] = dose_r
-            result["temperature"] = (temperature_raw - 2000) / 100.0
+            record["accumulated_duration_s"] = duration
+            record["accumulated_dose_r"] = dose_r
+            record["temperature"] = (temperature_raw - 2000) / 100.0
             # The firmware occasionally reports charge 0; treat it as unknown.
             if charge_raw > 0:
-                result["battery"] = charge_raw / 100.0
+                record["battery"] = charge_raw / 100.0
         elif gid == GRP_ACCEL:
             if length - pos < 6:
                 break
@@ -123,19 +149,32 @@ def decode_data_buf(data: bytes) -> dict[str, Any]:
                 break
             event, _param, _flags = struct.unpack_from("<BBH", data, pos)
             pos += 4
-            result["last_event"] = event
+            record["last_event"] = event
         elif gid in (GRP_RAW_CPS, GRP_RAW_DOSE):
             if length - pos < 6:
                 break
             value, _flags = struct.unpack_from("<fH", data, pos)
             pos += 6
             if gid == GRP_RAW_CPS:
-                result["raw_count_rate"] = value
+                record["raw_count_rate"] = value
             else:
-                result["raw_dose_rate_rh"] = value
+                record["raw_dose_rate_rh"] = value
         else:
             break
 
+        records.append(record)
+
+    return records
+
+
+def decode_data_buf(data: bytes) -> dict[str, Any]:
+    """Merge one DATA_BUF chunk into the latest values found (newest record wins)."""
+    result: dict[str, Any] = {}
+    for record in decode_data_buf_records(data):
+        for key, value in record.items():
+            if key in ("seq", "eid", "gid", "ts_offset"):
+                continue
+            result[key] = value
     return result
 
 

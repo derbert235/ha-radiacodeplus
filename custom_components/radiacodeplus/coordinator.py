@@ -80,6 +80,12 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
         self._last_battery_read = 0.0
         self._cached = RadiaCodeData()
         self._spectrum_every = max(1, round(self._spectrum_interval / poll_interval))
+        # DATA_BUF is handed out in ~1 KB chunks; drain a few of them while
+        # battery/accumulated dose (RareData records) are still unknown.
+        self._buffer_chunks = 3
+        # Record groups the device actually sent with the last DATA_BUF read -
+        # handy for diagnosing missing battery/accumulated dose values.
+        self._last_records: list[str] = []
 
         super().__init__(
             hass,
@@ -103,6 +109,11 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
     @property
     def dose_unit(self) -> str:
         return self._dose_unit
+
+    @property
+    def data_buf_records(self) -> list[str]:
+        """Record groups the device sent with the last DATA_BUF read."""
+        return list(self._last_records)
 
     async def _async_update_data(self) -> RadiaCodeData:
         """Fetch a fresh set of measurements."""
@@ -185,50 +196,53 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
             data.accumulated_dose_ur = realtime["accumulated_ur"]
             data.temperature = realtime["temperature"]
 
-            # Some firmware (e.g. 4.15 RC-103) exposes CPS but not the dose
-            # registers - top up dose, accumulated dose and battery from the
-            # buffered DATA_BUF stream.
-            if (
-                data.dose_rate_urh is None
-                or data.accumulated_dose_ur is None
-                or data.battery is None
-            ):
-                buffered = await client.read_data_buf()
-                if data.dose_rate_urh is None and buffered.get("dose_rate_rh") is not None:
-                    data.dose_rate_urh = buffered["dose_rate_rh"] * _R_TO_UR
-                if (
-                    data.accumulated_dose_ur is None
-                    and buffered.get("accumulated_dose_r") is not None
-                ):
-                    data.accumulated_dose_ur = buffered["accumulated_dose_r"] * _R_TO_UR
-                if data.battery is None and buffered.get("battery") is not None:
-                    data.battery = buffered["battery"]
-            else:
-                now = time.monotonic()
-                if now - self._last_battery_read >= self._battery_interval:
-                    self._last_battery_read = now
-                    buffered = await client.read_data_buf()
-                    if buffered.get("battery") is not None:
-                        data.battery = buffered["battery"]
-        else:
-            # Firmware without real-time registers (e.g. RC-103 fw 4.14/4.15,
-            # RC-100 fw 3.x): count rate, dose and battery come from DATA_BUF.
-            buffered = await client.read_data_buf()
-            if buffered.get("count_rate") is not None:
+        # DATA_BUF is the buffered record stream: RealTimeData (count rate, dose
+        # rate) and the RareData record (accumulated dose, battery). Firmware
+        # without the CPS/DR/DS registers (RC-103 fw 4.14/4.15, RC-100 fw 3.x)
+        # reports everything through it, and battery is *only* ever reported by
+        # RareData - on every firmware generation.
+        now = time.monotonic()
+        wants_battery = data.battery is None or (now - self._last_battery_read) >= self._battery_interval
+        needs_buffer = (
+            not info.modern
+            or data.dose_rate_urh is None
+            or data.accumulated_dose_ur is None
+            or wants_battery
+        )
+
+        if needs_buffer:
+            # RareData is written about once a minute and can sit behind the
+            # large raw detector blocks, so drain a few 1 KB windows while the
+            # battery/accumulated dose values are still missing.
+            hunt = data.battery is None or data.accumulated_dose_ur is None
+            buffered = await client.read_data_buf(
+                max_chunks=self._buffer_chunks if hunt else 1
+            )
+            # On firmware without the real-time registers DATA_BUF is the only
+            # source, so its values always win. Otherwise they only fill the gaps.
+            if buffered.get("records"):
+                self._last_records = buffered["records"]
+            if (not info.modern or data.count_rate is None) and buffered.get("count_rate") is not None:
                 data.count_rate = buffered["count_rate"]
-            if buffered.get("dose_rate_rh") is not None:
+            if (not info.modern or data.dose_rate_urh is None) and buffered.get("dose_rate_rh") is not None:
                 data.dose_rate_urh = buffered["dose_rate_rh"] * _R_TO_UR
-            if buffered.get("accumulated_dose_r") is not None:
+            if (not info.modern or data.accumulated_dose_ur is None) and buffered.get("accumulated_dose_r") is not None:
                 data.accumulated_dose_ur = buffered["accumulated_dose_r"] * _R_TO_UR
             if buffered.get("battery") is not None:
-                now = time.monotonic()
-                if now - self._last_battery_read >= self._battery_interval:
-                    self._last_battery_read = now
-                    data.battery = buffered["battery"]
-            if buffered.get("temperature") is not None:
+                self._last_battery_read = now
+                data.battery = buffered["battery"]
+            if data.temperature is None and buffered.get("temperature") is not None:
                 data.temperature = buffered["temperature"]
-            elif info.has_temperature:
-                data.temperature = await client.read_temperature()
+
+            if hunt and data.battery is None and data.accumulated_dose_ur is None:
+                LOGGER.debug(
+                    "No RareData record in the DATA_BUF window yet - the device "
+                    "writes battery/accumulated dose about once a minute, so the "
+                    "last known values stay visible until then."
+                )
+
+        if data.temperature is None and info.has_temperature:
+            data.temperature = await client.read_temperature()
 
         if self._cycle % self._spectrum_every == 0:
             try:

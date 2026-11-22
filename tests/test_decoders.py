@@ -69,6 +69,18 @@ def test_decode_data_buf_modern() -> None:
     assert result["last_event"] == 1
 
 
+def test_decode_data_buf_records_lists_every_record() -> None:
+    data = _record(10, 0, 0, 0) + struct.pack("<ffHHHB", 2.0, 4e-5, 5, 6, 0, 0)
+    data += _record(11, 1, 1, 5) + struct.pack("<HI", 2, 50) + struct.pack("<2Q", 1, 2)
+    data += _record(12, 0, 3, 10) + struct.pack("<IfHHH", 60, 1e-5, 2300, 9100, 0)
+
+    records = decoders.decode_data_buf_records(data)
+    assert [r["seq"] for r in records] == [10, 11, 12]
+    assert records[1]["gid"] == 1 and "count_rate" not in records[1]
+    assert records[2]["battery"] == 91.0
+    assert records[2]["temperature"] == 3.0
+
+
 def test_decode_data_buf_seq_jump_stops() -> None:
     # A truncated/corrupt window must not produce garbage values.
     data = _record(10, 0, 0, 0) + struct.pack("<ffHHHB", 2.0, 4e-5, 5, 6, 0, 0)

@@ -107,6 +107,17 @@ Einheiten umrechnen: 1 R/h = 10⁶ µR/h = 10⁴ µSv/h; 100 µR = 1 µSv.
 Firmware 4.14 hat zwar kein CPS/DR/DS-Register, aber `TEMP_degC` (0x8024)
 funktioniert bereits – die Integration nutzt das Register, wenn verfügbar.
 
+**Wann liefert das Gerät `RareData`?** Batterie und akkumulierte Dosis existieren
+ausschließlich als `gid 3`-Record. Auf der RC-103 (4.15) wurden in einem
+mitgeschnittenen Fenster (1048 Bytes) nur `RealTimeData` und zwei
+Sample-Blöcke (`eid 1, gid 1`) übertragen – die Blöcke belegen fast das ganze
+Fenster. Die Integration liest daher mehrere Fenster hintereinander (`seq`
+muss lückenlos weiterlaufen; bricht die Kette ab, hat das Gerät dasselbe Fenster
+noch einmal gesendet) und bricht ab, sobald Batterie *und* Akkumulation gefunden
+sind. Die Referenz-Integration (303Bryan/ha-radiacode) beschreibt dasselbe
+Verhalten: `RareData` kommt etwa einmal pro Minute, und der Wert wird über Polls
+hinweg gecacht.
+
 ## 7. Spektrum
 
 `RD_VIRT_STRING` VS `SPECTRUM` (0x0200):

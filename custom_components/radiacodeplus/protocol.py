@@ -61,7 +61,12 @@ from .const import (
     VS_SPECTRUM,
     WRITE_UUID,
 )
-from .decoders import channel_energy, decode_data_buf, decode_spectrum
+from .decoders import (
+    GROUP_NAMES,
+    channel_energy,
+    decode_data_buf_records,
+    decode_spectrum,
+)
 from .framing import build_request, split_for_write
 
 LOGGER = logging.getLogger(__name__)
@@ -432,10 +437,52 @@ class RadiaCodeBLE:
             return None
         return struct.unpack("<f", struct.pack("<I", raw[0]))[0]
 
-    async def read_data_buf(self) -> dict[str, Any]:
-        """Read the buffered measurement stream and return the latest records."""
-        data = await self._read_virtual_string(VS_DATA_BUF)
-        return decode_data_buf(data)
+    async def read_data_buf(self, max_chunks: int = 1, delay: float = 1.0) -> dict[str, Any]:
+        """Read the buffered measurement stream and return the latest values.
+
+        The firmware answers with about one kilobyte of records per request and
+        hands out the next window on the following request. Battery and
+        accumulated dose live in the RareData record, which the device writes
+        only about once a minute and which can sit behind the large raw detector
+        sample blocks - draining a few windows in a row makes them reachable.
+        If the device answers with the same window again, the loop stops.
+        """
+        merged: dict[str, Any] = {}
+        expected_seq: int | None = None
+        seen: list[str] = []
+
+        for _ in range(max(1, max_chunks)):
+            try:
+                data = await self._read_virtual_string(VS_DATA_BUF)
+            except RadiaCodeError:
+                break
+
+            records = decode_data_buf_records(data)
+            if not records:
+                break
+
+            if expected_seq is not None and records[0]["seq"] != expected_seq:
+                # The firmware handed back the same window again: nothing to drain.
+                break
+            expected_seq = (records[-1]["seq"] + 1) % 256
+
+            for record in records:
+                name = GROUP_NAMES.get(record["gid"], f"group {record['gid']}")
+                if name not in seen:
+                    seen.append(name)
+                for key, value in record.items():
+                    if key in ("seq", "eid", "gid", "ts_offset"):
+                        continue
+                    merged[key] = value  # records and chunks arrive oldest first
+
+            if merged.get("battery") is not None and merged.get("accumulated_dose_r") is not None:
+                break
+            if max_chunks > 1 and delay:
+                await asyncio.sleep(delay)
+
+        if seen:
+            merged["records"] = seen
+        return merged
 
     async def read_spectrum(self) -> SpectrumData:
         data = await self._read_virtual_string(VS_SPECTRUM)
