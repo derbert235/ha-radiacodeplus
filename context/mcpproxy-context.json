@@ -1,0 +1,170 @@
+{
+  "schema": "radiaCodeplus.context/1.0",
+  "generated_at": "2026-11-22T14:30:00+01:00",
+  "purpose": "Kompakter Kontextsnapshot der Session für einen MCP-Proxy (mcpproxy-go), damit ein anderer Agent ohne Vorgeschichte weiterarbeiten kann.",
+  "session": {
+    "project": "HA - RadiaCodePlus",
+    "repo_path": "/Users/saschabenker1/KI-Projekte/HA - RadiaCodePlus",
+    "git_branch": "main",
+    "integration_domain": "radiacodeplus",
+    "language": "de",
+    "last_commits": [
+      { "sha": "42a9728", "summary": "INFO-Log, wenn kein RareData-Record ankommt; Release 0.4.2 neu gebaut" },
+      { "sha": "afe9371", "summary": "0.4.2: DATA_BUF-Fenster entwässern, data_buf_records-Attribut, LCD-Panel dynamisch, Tests" },
+      { "sha": "143db7d", "summary": "led_display.yaml auf reale Entity-IDs umgestellt" },
+      { "sha": "a230a48", "summary": "None-Guard in sensor.py, DATA_BUF-Fallback, Version 0.4.1" },
+      { "sha": "4334a82", "summary": "DATA_BUF-Decoder an cdump-Referenz angeglichen" }
+    ]
+  },
+  "objective": {
+    "primary": "RadiaCodePlus-Integration für RadiaCode-10x (BLE) in Home Assistant fertigen und das LCD-artige Lovelace-Dashboard an die live Instanz anpassen.",
+    "current_subgoal": "Klären, warum 'Akkumulierte Dosis' und 'Batterie' unknown bleiben (RareData-Record in DATA_BUF), und die Integration so bauen, dass dieser Record zuverlässig erfasst wird.",
+    "done_for_subgoal": [
+      "Root-Cause identifiziert: Batterie/Akkumulation gibt es nur als RareData (eid 0, gid 3); Firmware 4.15 hat kein Batterie- oder DS-Register.",
+      "Mehrfach-Lesen (Drain) von DATA_BUF-Fenstern implementiert, mit seq-Ketten-Prüfung gegen wiederholte Fenster.",
+      "Diagnose-Attribut data_buf_records auf allen Entities hinzugefügt.",
+      "Tests grün (8 pytest + 3 HA-Integrationsläufe), Release 0.4.2 gebaut."
+    ]
+  },
+  "device": {
+    "model": "RadiaCode RC-103",
+    "firmware": "4.15",
+    "serial_number": "00430023-3931500B-20393858",
+    "ble_address": "52:43:06:70:21:7E",
+    "area": "Treppe",
+    "entity_prefix": "treppe_radiacode_103_rc_103_008574",
+    "ha_config_entry_id": "radiacodeplus:TDX4",
+    "ha_config_entry_state": "loaded",
+    "register_availability": {
+      "VSFR_CPS_0x8020": false,
+      "VSFR_DR_uR_h_0x8021": false,
+      "VSFR_DS_uR_0x8022": false,
+      "VSFR_TEMP_degC_0x8024": true,
+      "alarm_threshold_registers": true
+    },
+    "path": "DATA_BUF (VS 0x0100), da keine Realtime-Register vorhanden sind",
+    "live_observation": "RealTimeData + zwei eid1/gid1 Sample-Blöcke (1048 Bytes) pro Fenster; kein RareData-Record im Capture tools/data_buf.bin."
+  },
+  "key_findings": {
+    "protocol": {
+      "record_header": "uint8 seq, uint8 eid, uint8 gid, int32 ts_offset (10 ms Schritte)",
+      "gid_0": "RealTimeData 15 B: <ffHHHB (cps, dose R/h, err, err, flags, rt_flags)",
+      "gid_1_eid0": "RawData 8 B: <ff",
+      "gid_2_4_5": "DoseRateDB/UserData/ScheduleData 16 B: <IffHH",
+      "gid_3": "RareData 14 B: <IfHHH (duration s, dose R, temp raw, charge raw, flags) -> temp=(raw-2000)/100 °C, battery=raw/100 %",
+      "gid_6": "AccelData 6 B",
+      "gid_7": "Event 4 B: <BBH",
+      "gid_8_9": "RawCountRate/RawDoseRate 6 B: <fH",
+      "eid1_gid1_2_3": "rohe Detektor-Sample-Blöcke: uint32 samples + uint32 ms + samples*(8|16|14) Bytes",
+      "units": "1 R/h = 1e6 µR/h = 1e4 µSv/h; 100 µR = 1 µSv"
+    },
+    "battery_and_accumulated_dose": {
+      "only_source": "DATA_BUF RareData",
+      "cadence": "ca. 1x/Minute, teils nur alle mehreren Minuten",
+      "transport_note": "Firmware liefert pro Anfrage nur ~1 KB; Raw-Blocks füllen das Fenster fast vollständig",
+      "mitigation": " coordinator liest bis zu 3 Fenster, bricht ab, wenn dasselbe Fenster wiederholt wird; letzte Werte werden gecacht und bleiben sichtbar"
+    },
+    "ble_constraint": {
+      "finding": "Gerät advertiert nicht, solange HA die BLE-Verbindung hält (BLE hat nur einen Verbindungs-Slot).",
+      "consequence": "Externe Probes von einem zweiten Rechner (Mac) schlagen fehl, obwohl HA das Gerät erfolgreich pollt.",
+      "workaround": "HA-Config-Entry vor einem Probe kurz deaktivieren bzw. Taste am Gerät drücken."
+    }
+  },
+  "dashboard": {
+    "file": "examples/led_display.yaml",
+    "verified_against_live_ha": true,
+    "features": [
+      "LCD-Rahmen dynamisch berechnet (Breite = max. Zeilenlänge)",
+      "5x5-Pixel-Batterie-Balken (Schwellen 20/40/60/80/100 %)",
+      "±-Unsicherheit aus Poisson-Statistik (100/sqrt(counts))",
+      "Spektrum als 16x8-Matrix mit √-Skala, Peak-Kanal und Peak-Energie",
+      "Identitätskarte (Name, Modell, Firmware, Serien-Nr., Bluetooth, Verbindung)",
+      "deutsche Entity-IDs mit englischem Fallback über Macro pick()"
+    ],
+    "live_render_sample": "12:44  21°C  🔇  📶  🔒  🔋 0% | CPS ± 0.1 % | Dosis: 0.102 µSv/h"
+  },
+  "files": {
+    "custom_components/radiacodeplus/protocol.py": "read_data_buf(max_chunks, delay) mit Drain + seq-Prüfung, _read_virtual_string, _read_sfr_batch, probe()",
+    "custom_components/radiacodeplus/decoders.py": "decode_data_buf_records() (list pro Record), decode_data_buf() (Merge), GROUP_NAMES",
+    "custom_components/radiacodeplus/coordinator.py": "einheitlicher Pfad VSFR/DATA_BUF, RareData-Hunt, _last_records, _rare_misses, INFO-Log",
+    "custom_components/radiacodeplus/base.py": "Identity-Attribute inkl. data_buf_records, available=True auch im Schlaf",
+    "custom_components/radiacodeplus/sensor.py": "None-guards, 10 Entities immer vorhanden",
+    "examples/led_display.yaml": "LCD-Dashboard",
+    "examples/dashboard.yaml": "einfaches Standard-Dashboard (wiederhergestellt)",
+    "tests/test_decoders.py": "8 pytest-Tests inkl. Seq-Jump und Record-Liste",
+    "tests/test_protocol_mock.py": "Mock-End-to-End: Drain über Fenster, Replay-Fenster, Legacy-Firmware",
+    "tests/test_ha_integration.py": "HA-End-to-End, Optionen --partial-registers / --no-alarms / --live",
+    "tools/databuf_probe.py": "Live-Probe für Drain-vs-Ring-Verhalten",
+    "tools/release.py": "Release-Zip ohne __pycache__",
+    "docs/PROTOCOL.md": "verifizierte Protokollbeschreibung inkl. RareData-Abschnitt",
+    "CHANGELOG.md": "Version 0.4.2 mit allen Änderungen",
+    "dist/radiacodeplus-0.4.2.zip": "15 Dateien, copy-ready"
+  },
+  "commands": {
+    "tests": [
+      ".venv/bin/python -m pytest tests -q",
+      ".venv/bin/python tests/test_protocol_mock.py",
+      ".venv/bin/python tests/test_ha_integration.py",
+      ".venv/bin/python tests/test_ha_integration.py --partial-registers",
+      ".venv/bin/python tests/test_ha_integration.py --no-alarms"
+    ],
+    "release": ".venv/bin/python tools/release.py",
+    "probe": ".venv/bin/python tools/databuf_probe.py --reads 15 --gap 4 --wait 600"
+  },
+  "external_services": {
+    "homeassistant": {
+      "host": "192.168.2.180",
+      "mcp_endpoint": "http://192.168.2.180:8123/api/mcp",
+      "auth": "Bearer-Token in Umgebung; nicht in dieser Datei gespeichert",
+      "useful_tools": ["config__get_config_entries", "config__reload_config_entry", "system_log__get_entries (limit<=50)", "homeassistant__render_template"],
+      "notes": "GET /api/config/entries liefert 404 auf dieser Instanz; MCP benutzen. HA-Jinja: 'entity_id in states' funktioniert, Iteration über states wirft KeyError."
+    },
+    "strata_local": {
+      "base_url": "http://127.0.0.1:47831/v1",
+      "models_loaded": ["q2_0 (Qwen3.8-Flash-Next Q2_0)"],
+      "catalog_available_not_installed": [
+        { "id": "qwen2.5-0.5b-q4km", "ram_gb": 8, "context": 32768 },
+        { "id": "qwen3-coder-30b-iq1m", "ram_gb": 24, "context": 262144 },
+        { "id": "qwen3-30b-q2", "ram_gb": 40, "context": 131072 },
+        { "id": "qwen3-30b-iq2m", "ram_gb": 44, "context": 131072 },
+        { "id": "qwen3-30b-iq3xxs", "ram_gb": 60, "context": 131072 }
+      ],
+      "note": "/v1/models zeigt nur die aktuell geladene Instanz; Katalog via /api/models. Alle IDs sind bereits in ~/.config/opencode/opencode.json registriert."
+    },
+    "omlx_local": {
+      "base_url": "http://127.0.0.1:8000/v1",
+      "models": ["Qwen3.8-27B-4bit", "Qwen3.8-27B-8bit", "MOSS-TTS-8B-8bit", "flux-3-image-klein-pup-8bit"]
+    },
+    "github": {
+      "status": "kein Repo/Token",
+      "intended_repo": "derbert235/ha-radiacodeplus",
+      "action_needed": "Repo erstellen oder Token bereitstellen, dann push"
+    }
+  },
+  "open_questions": [
+    "Liefert die Firmware 4.15 RareData überhaupt in den DATA_BUF-Fenstern, oder wird der Record durch die Raw-Blocks verdrängt?",
+    "Ist DATA_BUF ein Drain (FIFO) oder ein Ring, der dasselbe Fenster zurückgibt?",
+    "Wie oft advertiert das Gerät, wenn HA nicht verbunden ist (für externe Probes)?"
+  ],
+  "next_steps": [
+    "0.4.2 in HA installieren und Entity-Attribut data_buf_records prüfen",
+    "Ggf. HA-Entry kurz deaktivieren und tools/databuf_probe.py laufen lassen",
+    "Bei Bedarf Poll-Intervall senken, bis RareData erscheint",
+    "GitHub-Repo/Token klären und Release pushen",
+    "Optional: oMLX-8-Bit-Modell in opencode.json ergänzen"
+  ],
+  "constraints": [
+    "UI, Strings, README und Kommentare auf Deutsch",
+    "Alle 10 Entities müssen immer existieren; Werte bleiben beim Schlaf des Geräts erhalten",
+    "Kein __pycache__ im Release-Zip",
+    "Commit nur nach lokalen Tests; kein Push ohne Repo/Token",
+    "HA-Host ist remote (192.168.2.180), kein Dateizugriff - Updates per Zip"
+  ],
+  "known_pitfalls": [
+    "Jinja-Präzedenz: 'x | filter + \"str\"' wird als 'x | (filter + \"str\")' parsed -> TypeError",
+    "Mehrzeilige Jinja-Schleifen erzeugen Leerzeilen im Code-Block -> Schleifen kompakt auf einer Zeile schreiben",
+    "VSFR-Werte dürfen nicht durch DATA_BUF-Records überschrieben werden",
+    "BleakScanner auf macOS liefert UUID-Adressen; Connect nur nach erfolgreicher Discovery",
+    "ffmpeg fehlt lokal (haffmpeg-Warnung in HA-Testumgebung, harmlos)"
+  ]
+}
