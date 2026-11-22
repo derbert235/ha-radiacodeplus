@@ -86,6 +86,7 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
         # Record groups the device actually sent with the last DATA_BUF read -
         # handy for diagnosing missing battery/accumulated dose values.
         self._last_records: list[str] = []
+        self._rare_misses = 0
 
         super().__init__(
             hass,
@@ -235,11 +236,22 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
                 data.temperature = buffered["temperature"]
 
             if hunt and data.battery is None and data.accumulated_dose_ur is None:
+                self._rare_misses += 1
                 LOGGER.debug(
                     "No RareData record in the DATA_BUF window yet - the device "
                     "writes battery/accumulated dose about once a minute, so the "
                     "last known values stay visible until then."
                 )
+                if self._rare_misses == 1 or self._rare_misses % 10 == 0:
+                    LOGGER.info(
+                        "Device sent no RareData record (%s polls so far); battery and "
+                        "accumulated dose stay unknown. Records seen: %s. Try a shorter "
+                        "poll interval or wake the device with its button.",
+                        self._rare_misses,
+                        self._last_records,
+                    )
+            elif data.battery is not None or data.accumulated_dose_ur is not None:
+                self._rare_misses = 0
 
         if data.temperature is None and info.has_temperature:
             data.temperature = await client.read_temperature()
