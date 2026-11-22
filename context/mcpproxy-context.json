@@ -62,7 +62,7 @@
       "only_source": "DATA_BUF RareData",
       "cadence": "ca. 1x/Minute, teils nur alle mehreren Minuten",
       "transport_note": "Firmware liefert pro Anfrage nur ~1 KB; Raw-Blocks füllen das Fenster fast vollständig",
-      "mitigation": " coordinator liest bis zu 3 Fenster, bricht ab, wenn dasselbe Fenster wiederholt wird; letzte Werte werden gecacht und bleiben sichtbar"
+      "mitigation": "Coordinator liest bis zu 3 Fenster, bricht ab, wenn dasselbe Fenster wiederholt wird; letzte Werte werden gecacht und bleiben sichtbar"
     },
     "ble_constraint": {
       "finding": "Gerät advertiert nicht, solange HA die BLE-Verbindung hält (BLE hat nur einen Verbindungs-Slot).",
