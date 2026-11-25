@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import time
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -14,13 +13,11 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .const import (
     CONF_ADDRESS,
-    CONF_BATTERY_INTERVAL,
     CONF_DOSE_UNIT,
     CONF_NAME,
     CONF_POLL_INTERVAL,
     CONF_SPECTRUM_INTERVAL,
     CONF_SYNC_TIME,
-    DEFAULT_BATTERY_INTERVAL,
     DEFAULT_POLL_INTERVAL,
     DEFAULT_SPECTRUM_INTERVAL,
     DEV_CTRL_LIGHT,
@@ -73,14 +70,10 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
         self._spectrum_interval = int(
             entry.options.get(CONF_SPECTRUM_INTERVAL, DEFAULT_SPECTRUM_INTERVAL)
         )
-        self._battery_interval = int(
-            entry.options.get(CONF_BATTERY_INTERVAL, DEFAULT_BATTERY_INTERVAL)
-        )
 
         self._client: RadiaCodeBLE | None = None
         self._device_info: DeviceInfo | None = None
         self._cycle = 0
-        self._last_battery_read = 0.0
         # Communication failures in a row, used to back off the poll rate.
         self._consecutive_failures = 0
         self._cached = RadiaCodeData()
@@ -143,9 +136,6 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
         self.update_interval = timedelta(seconds=interval)
         self._spectrum_interval = int(
             options.get(CONF_SPECTRUM_INTERVAL, DEFAULT_SPECTRUM_INTERVAL)
-        )
-        self._battery_interval = int(
-            options.get(CONF_BATTERY_INTERVAL, DEFAULT_BATTERY_INTERVAL)
         )
         self._dose_unit = options.get(CONF_DOSE_UNIT, DOSE_UNIT_USV)
         self._sync_time = options.get(CONF_SYNC_TIME, True)
@@ -229,14 +219,14 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
         # without the CPS/DR/DS registers (RC-103 fw 4.14/4.15, RC-100 fw 3.x)
         # reports everything through it, and battery is *only* ever reported by
         # RareData - on every firmware generation.
-        now = time.monotonic()
-        wants_battery = data.battery is None or (now - self._last_battery_read) >= self._battery_interval
-        needs_buffer = (
-            not info.modern
-            or data.dose_rate_urh is None
-            or data.accumulated_dose_ur is None
-            or wants_battery
-        )
+        #
+        # The buffer is read on every cycle, not only when a value is missing:
+        # RareData is written about once a minute, so a battery_interval gate
+        # (0.4.2) would let the battery reading go stale.  The option is kept
+        # in the options dialog for compatibility but no longer throttles reads.
+        # The last known values are carried over in `data` and stay visible
+        # until a new record arrives.
+        needs_buffer = True
 
         if needs_buffer:
             # RareData is written about once a minute and can sit behind the
@@ -264,7 +254,6 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
             # and stays visible on cycles without a new RareData record.
             battery = buffered.get("battery")
             if battery is not None:
-                self._last_battery_read = now
                 if battery <= 150:
                     data.battery = battery
                 else:

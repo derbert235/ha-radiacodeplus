@@ -59,7 +59,7 @@ EXPECTED = {
 class FakeClientNoAlarm(FakeClient):
     """Firmware 4.15-style device that reports no alarm threshold registers."""
 
-    def __init__(self, device=None, registers=None, firmware=None):
+    def __init__(self, device=None, registers=None, firmware=None, disconnected_callback=None):
         if registers is None:
             alarm_ids = {
                 const.VSFR_CR_LEV1_cp10s,
@@ -68,7 +68,7 @@ class FakeClientNoAlarm(FakeClient):
                 const.VSFR_DR_LEV2_uR_h,
             }
             registers = {k: v for k, v in FULL_REGISTERS.items() if k not in alarm_ids}
-        super().__init__(device, registers, firmware)
+        super().__init__(device, registers, firmware, disconnected_callback)
 
 
 class FakeClientPartialRegisters(FakeClient):
@@ -78,13 +78,13 @@ class FakeClientPartialRegisters(FakeClient):
     ("unsupported operand type(s) for *: 'NoneType' and 'float'").
     """
 
-    def __init__(self, device=None, registers=None, firmware=None):
+    def __init__(self, device=None, registers=None, firmware=None, disconnected_callback=None):
         if registers is None:
             registers = {
                 const.VSFR_CPS: 12,
                 const.VSFR_TEMP_degC: struct.unpack("<I", struct.pack("<f", 22.4))[0],
             }
-        super().__init__(device, registers, firmware)
+        super().__init__(device, registers, firmware, disconnected_callback)
 
 
 class FakeBleDevice:
