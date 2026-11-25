@@ -23,8 +23,10 @@ from .const import (
     DEFAULT_BATTERY_INTERVAL,
     DEFAULT_POLL_INTERVAL,
     DEFAULT_SPECTRUM_INTERVAL,
+    DEV_CTRL_LIGHT,
     DOMAIN,
     DOSE_UNIT_USV,
+    MAX_BACKOFF_INTERVAL,
 )
 from .protocol import DeviceInfo, RadiaCodeBLE, RadiaCodeError, SpectrumData
 
@@ -46,6 +48,7 @@ class RadiaCodeData:
     spectrum: SpectrumData | None = None
     alarm_level_1: bool | None = None
     alarm_level_2: bool | None = None
+    device_ctrl: int | None = None  # DEVICE_CTRL register (indicator LED bit)
 
 
 class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
@@ -78,6 +81,8 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
         self._device_info: DeviceInfo | None = None
         self._cycle = 0
         self._last_battery_read = 0.0
+        # Communication failures in a row, used to back off the poll rate.
+        self._consecutive_failures = 0
         self._cached = RadiaCodeData()
         self._spectrum_every = max(1, round(self._spectrum_interval / poll_interval))
         # DATA_BUF is handed out in ~1 KB chunks; drain a few of them while
@@ -126,7 +131,16 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
                 self._entry.data.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL),
             )
         )
-        self.update_interval = timedelta(seconds=poll_interval)
+        # Back off the poll rate after repeated communication failures so a
+        # flaky or powered-off device is not hammered with GATT reconnects;
+        # the first successful cycle restores the configured interval.
+        interval = poll_interval
+        if self._consecutive_failures >= 2:
+            interval = min(
+                interval * 2 ** min(self._consecutive_failures - 1, 3),
+                MAX_BACKOFF_INTERVAL,
+            )
+        self.update_interval = timedelta(seconds=interval)
         self._spectrum_interval = int(
             options.get(CONF_SPECTRUM_INTERVAL, DEFAULT_SPECTRUM_INTERVAL)
         )
@@ -144,6 +158,7 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
             self.hass, address, connectable=True
         )
         if ble_device is None:
+            self._consecutive_failures += 1
             if self._client is not None:
                 await self._client.disconnect()
                 self._client = None
@@ -153,8 +168,15 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
 
         if self._client is None:
             client = RadiaCodeBLE(ble_device, sync_time=self._sync_time)
-            await client.connect()
-            info = await client.probe()
+            try:
+                await client.connect()
+                info = await client.probe()
+            except RadiaCodeError as err:
+                await client.disconnect()
+                self._consecutive_failures += 1
+                raise UpdateFailed(
+                    f"Could not connect to the device: {err}"
+                ) from err
             self._client = client
             self._device_info = info
             LOGGER.info(
@@ -165,13 +187,17 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
             )
 
         try:
-            return await self._collect()
+            data = await self._collect()
         except RadiaCodeError as err:
             LOGGER.debug("Connection to device lost: %s", err)
             if self._client is not None:
                 await self._client.disconnect()
                 self._client = None
+            self._consecutive_failures += 1
             raise UpdateFailed(f"Communication with the device failed: {err}") from err
+
+        self._consecutive_failures = 0
+        return data
 
     async def _collect(self) -> RadiaCodeData:
         """Read one update cycle and merge it into the cached data."""
@@ -188,6 +214,7 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
             spectrum=self._cached.spectrum,
             alarm_level_1=self._cached.alarm_level_1,
             alarm_level_2=self._cached.alarm_level_2,
+            device_ctrl=self._cached.device_ctrl,
         )
 
         if info.modern:
@@ -229,9 +256,23 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
                 data.dose_rate_urh = buffered["dose_rate_rh"] * _R_TO_UR
             if (not info.modern or data.accumulated_dose_ur is None) and buffered.get("accumulated_dose_r") is not None:
                 data.accumulated_dose_ur = buffered["accumulated_dose_r"] * _R_TO_UR
-            if buffered.get("battery") is not None:
+            # RareData is the only battery source on every firmware
+            # generation.  A 0 % reading is valid (the fuel gauge is
+            # uninitialised, e.g. on USB power) and is applied; only values
+            # above 150 % are truncated-stream garbage.  The last known value
+            # is carried over in `data` (initialized from self._cached above)
+            # and stays visible on cycles without a new RareData record.
+            battery = buffered.get("battery")
+            if battery is not None:
                 self._last_battery_read = now
-                data.battery = buffered["battery"]
+                if battery <= 150:
+                    data.battery = battery
+                else:
+                    LOGGER.debug(
+                        "Discarding implausible battery reading (%.1f %%); "
+                        "keeping the last known value",
+                        battery,
+                    )
             if data.temperature is None and buffered.get("temperature") is not None:
                 data.temperature = buffered["temperature"]
 
@@ -255,6 +296,11 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
 
         if data.temperature is None and info.has_temperature:
             data.temperature = await client.read_temperature()
+
+        if info.has_device_ctrl:
+            raw_ctrl = await client.read_device_ctrl()
+            if raw_ctrl is not None:
+                data.device_ctrl = raw_ctrl
 
         if self._cycle % self._spectrum_every == 0:
             try:
@@ -305,6 +351,21 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
             raise RadiaCodeError("Device is not connected")
         await self._client.reset_spectrum()
         self._cached.spectrum = None
+
+    async def set_light(self, on: bool) -> None:
+        """Turn the radiation / tx indicator LED on or off."""
+        if self._client is None or not self._client.connected:
+            raise RadiaCodeError("Device is not connected")
+        await self._client.set_light(on)
+        # Update the cached register in place (coordinator.data is the same
+        # object) and let the entities re-read it immediately.
+        if self._cached.device_ctrl is not None:
+            self._cached.device_ctrl = (
+                self._cached.device_ctrl | DEV_CTRL_LIGHT
+                if on
+                else self._cached.device_ctrl & ~DEV_CTRL_LIGHT
+            )
+            self.async_update_listeners()
 
     async def shutdown(self) -> None:
         """Disconnect the BLE client."""

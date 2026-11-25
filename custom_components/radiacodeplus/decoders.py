@@ -60,7 +60,7 @@ def decode_data_buf_records(data: bytes) -> list[dict[str, Any]]:
     - gid 0 RealTimeData ``<ffHHHB``: count_rate (cps), dose_rate (R/h)
     - gid 1 RawData ``<ff``: raw count rate and dose rate
     - gid 2 DoseRateDB ``<IffHH``: window count, count rate, dose rate
-    - gid 3 RareData ``<IfHHH``: duration, dose (R), temperature, charge
+    - gid 3 RareData ``<IfhHH``: duration, dose (R), temperature, charge
     - gid 4 UserData ``<IffHH``: count, count rate, dose rate (dose counter)
     - gid 5 ScheduleData ``<IffHH``
     - gid 6 AccelData ``<HHH``
@@ -131,15 +131,18 @@ def decode_data_buf_records(data: bytes) -> list[dict[str, Any]]:
             if length - pos < 14:
                 break
             duration, dose_r, temperature_raw, charge_raw, _flags = struct.unpack(
-                "<IfHHH", data[pos : pos + 14]
+                "<IfhHH", data[pos : pos + 14]
             )
             pos += 14
             record["accumulated_duration_s"] = duration
             record["accumulated_dose_r"] = dose_r
+            # The gauge is signed: e.g. -25.0 deg C is stored as (2000 - 2500)
+            # wrapped into uint16 and read back as a negative int16.
             record["temperature"] = (temperature_raw - 2000) / 100.0
-            # The firmware occasionally reports charge 0; treat it as unknown.
-            if charge_raw > 0:
-                record["battery"] = charge_raw / 100.0
+            # The fuel gauge reports 0 while uninitialised (e.g. on AC power).
+            # A zero is a valid reading, so pass it through; the coordinator
+            # gates implausible values and keeps the last known reading.
+            record["battery"] = charge_raw / 100.0
         elif gid == GRP_ACCEL:
             if length - pos < 6:
                 break

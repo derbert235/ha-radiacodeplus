@@ -44,6 +44,7 @@ from .const import (
     CMD_WR_VIRT_SFR,
     CMD_WR_VIRT_STRING,
     COMMAND_TIMEOUT,
+    DEV_CTRL_LIGHT,
     EXCHANGE_MAGIC,
     NOTIFY_UUID,
     VS_CONFIGURATION,
@@ -52,6 +53,7 @@ from .const import (
     VSFR_CR_LEV2_cp10s,
     VSFR_CR_UNITS,
     VSFR_CPS,
+    VSFR_DEVICE_CTRL,
     VSFR_DOSE_RESET,
     VSFR_DR_LEV1_uR_h,
     VSFR_DR_LEV2_uR_h,
@@ -98,6 +100,7 @@ class DeviceInfo:
     target_version: tuple[int, int] = (0, 0)
     modern: bool = True  # firmware with CPS/DR/DS registers
     has_temperature: bool = False  # TEMP_degC VSFR available
+    has_device_ctrl: bool = False  # DEVICE_CTRL VSFR (indicator LED switch)
     spectrum_format: int = 0
     alarm_limits: dict[str, float | None] | None = None
 
@@ -159,7 +162,7 @@ class RadiaCodeBLE:
 
     async def connect(self) -> None:
         """Open the GATT connection and run the session handshake."""
-        client = BleakClient(self._device)
+        client = BleakClient(self._device, disconnected_callback=self._on_disconnect)
         try:
             await client.connect()
         except (BleakConnectionError, BleakError) as err:
@@ -172,6 +175,24 @@ class RadiaCodeBLE:
         except BaseException:
             await self.disconnect()
             raise
+
+    def _on_disconnect(self, *args: Any) -> None:
+        """bleak transport callback: the GATT connection was dropped.
+
+        bleak schedules this in the event loop (bleak < 3.0 calls it with no
+        argument, bleak >= 3.0 passes the client object).  The device can
+        drop the link at any moment without warning, so fail any pending
+        request immediately instead of letting it sit out the full command
+        timeout, and reset the notification reassembly state.  The
+        coordinator discards the client and reconnects on the next cycle.
+        """
+        LOGGER.debug("Bluetooth connection to the device was dropped")
+        if self._future is not None and not self._future.done():
+            self._future.set_exception(
+                RadiaCodeError("Connection to the device was lost")
+            )
+        self._resp_size = 0
+        self._resp_buf = b""
 
     async def disconnect(self) -> None:
         client, self._client = self._client, None
@@ -393,16 +414,18 @@ class RadiaCodeBLE:
 
         try:
             values = await self._read_sfr_batch(
-                [VSFR_CPS, VSFR_DR_uR_h, VSFR_DS_uR, VSFR_TEMP_degC]
+                [VSFR_CPS, VSFR_DR_uR_h, VSFR_DS_uR, VSFR_TEMP_degC, VSFR_DEVICE_CTRL]
             )
         except RadiaCodeError:
             self.info.modern = False
             self.info.has_temperature = False
+            self.info.has_device_ctrl = False
             return self.info
 
         # CPS present => the device has the real-time VSFR register set.
         self.info.modern = values[0] is not None
         self.info.has_temperature = values[3] is not None
+        self.info.has_device_ctrl = values[4] is not None
         if not self.info.modern:
             LOGGER.info(
                 "Device firmware %s lacks real-time registers, using DATA_BUF",
@@ -436,6 +459,25 @@ class RadiaCodeBLE:
         if raw[0] is None:
             return None
         return struct.unpack("<f", struct.pack("<I", raw[0]))[0]
+
+    async def read_device_ctrl(self) -> int | None:
+        """Read the DEVICE_CTRL register (uint32 bitfield), or None if absent."""
+        values = await self._read_sfr_batch([VSFR_DEVICE_CTRL])
+        return values[0]
+
+    async def set_light(self, on: bool) -> None:
+        """Turn the radiation / tx indicator LED on or off.
+
+        Read-modify-write of the full uint32 register, the same recipe as
+        the RadiaCode Arduino library's ``setLightOn``: only the LIGHT bit
+        changes, all other device-control bits (power, sound, vibration and
+        reserved) are preserved.
+        """
+        raw = await self.read_device_ctrl()
+        if raw is None:
+            raise RadiaCodeError("Device does not support the control register")
+        value = raw | DEV_CTRL_LIGHT if on else raw & ~DEV_CTRL_LIGHT
+        await self._write_sfr(VSFR_DEVICE_CTRL, struct.pack("<I", value))
 
     async def read_data_buf(self, max_chunks: int = 1, delay: float = 1.0) -> dict[str, Any]:
         """Read the buffered measurement stream and return the latest values.

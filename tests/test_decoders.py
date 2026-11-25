@@ -99,6 +99,30 @@ def test_decode_data_buf_sample_block_only() -> None:
     assert abs(result["dose_rate_rh"] - 9e-6) < 1e-9
 
 
+def test_decode_rare_data_charge_values() -> None:
+    # A charge of 0 (fuel gauge uninitialised, e.g. USB power) must surface
+    # as 0.0 % instead of being dropped: the coordinator keeps the last
+    # known value, so the sensor never goes unknown after the first reading.
+    data = _record(1, 0, 3, 0) + struct.pack("<IfhHH", 3600, 1.08e-4, 2250, 0, 0)
+    result = decode_data_buf(data)
+    assert result["battery"] == 0.0
+
+    data = _record(2, 0, 3, 10) + struct.pack("<IfhHH", 3600, 1.08e-4, 2250, 5000, 0)
+    assert decode_data_buf(data)["battery"] == 50.0
+
+    data = _record(3, 0, 3, 20) + struct.pack("<IfhHH", 3600, 1.08e-4, 2250, 10000, 0)
+    assert decode_data_buf(data)["battery"] == 100.0
+
+
+def test_decode_rare_data_sub_zero_temperature() -> None:
+    # raw 65036 is -500 as int16 -> (-500 - 2000)/100 = -25 degC.
+    # (The old uint16 interpretation would have decoded ~630 degC.)
+    data = _record(1, 0, 3, 0) + struct.pack("<IfhHH", 3600, 1.08e-4, -500, 5000, 0)
+    result = decode_data_buf(data)
+    assert result["temperature"] == -25.0
+    assert result["battery"] == 50.0
+
+
 def test_decode_spectrum_v0() -> None:
     counts = list(range(128))
     data = struct.pack("<Ifff", 60, 1.0, 2.0, 0.001) + struct.pack("<128I", *counts)

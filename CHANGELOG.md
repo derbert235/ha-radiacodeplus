@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.5.0
+
+- **Batterie-Sensor:** Aufbauend auf der DATA_BUF-Entwässerung aus 0.4.2: Der
+  Decoder verwirft keinen Messwert mehr, wenn der Fuel-Gauge 0 % meldet (das
+  passiert bei uninitialisiertem Gauge, z. B. am Netzteil). Der Coordinator
+  merkt sich außerdem den letzten bekannten Wert und zeigt ihn weiter an,
+  solange kein RareData-Record im Fenster ankommt; erst ein neuer Report
+  ersetzt ihn. Werte über 150 % (abgeschnittene Streams) werden verworfen.
+  Die Option `battery_interval` hat damit keinen Einfluss mehr und wird im
+  Options-Dialog nur noch aus Kompatibilitätsgründen angeboten.
+- **Temperatur (RareData):** Der Rohwert wird jetzt vorzeichenbehaftet (int16)
+  gedeutet, statt als uint16 – negative Temperaturen sind kein Ausreißer mehr
+  (vorher z. B. −25 °C ≈ 600 °C).
+- **Neuer Schalter: Indikator-LED** (`switch.…_indicator_led`) – schaltet die
+  Bestrahlungs-LED über Bit 3 des `DEVICE_CTRL`-Registers ein und aus
+  (Read-Modify-Write, ausschließlich dieses Bit; Power/Sound/Vibration bleiben
+  unberührt). Der Schalter wird nur angelegt, wenn die Firmware das Register
+  bereitstellt (z. B. fehlt es in älteren Firmwaren wie RC-103/4.14).
+- **Stabilere Bluetooth-Verbindung:**
+  - Verbindet das Gerät während eines laufenden Befehls ab, schlägt dieser
+    sofort fehl (Millisekunden statt bis zu 10 s Wartezeit) – der
+    Disconnect-Callback des GATT-Clients wird jetzt genutzt.
+  - Nach zwei aufeinanderfolgenden Fehlern wird das Polling-Intervall
+    verdoppelt, bis zu dreimal hintereinander (maximal achtfach,
+    Obergrenze 10 min) und nach dem ersten Erfolg wieder zurückgesetzt –
+    kein Reconnect-Storm, wenn das Gerät aus der Reichweite geht oder
+    ausgeschaltet ist.
+  - Verbindungs- und Probe-Fehler im Coordinator werden jetzt zuverlässig als
+    fehlgeschlagener Zyklus behandelt; ein defekter GATT-Client wird
+    verworfen und im nächsten Zyklus frisch aufgebaut.
+
 ## 0.4.2
 
 - **DATA_BUF-Entwässerung:** `read_data_buf()` liest jetzt mehrere ~1 KB-Fenster
