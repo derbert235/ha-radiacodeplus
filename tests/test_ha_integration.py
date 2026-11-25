@@ -46,6 +46,9 @@ EXPECTED = {
     # Buttons have no state of their own.
     "button.lab_rc_103_reset_accumulated_dose": ("unknown", ""),
     "button.lab_rc_103_reset_spectrum": ("unknown", ""),
+    # Full register set (firmware 4.15 mock) has DEVICE_CTRL = PWR|SOUND,
+    # LIGHT off.
+    "switch.lab_rc_103_indicator_led": ("off", ""),
 }
 
 
@@ -136,7 +139,9 @@ async def main() -> None:
         name = "Lab-RC-103"
 
     slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
-    prefixes = tuple(f"{domain}.{slug}" for domain in ("sensor", "binary_sensor", "button"))
+    prefixes = tuple(
+        f"{domain}.{slug}" for domain in ("sensor", "binary_sensor", "button", "switch")
+    )
 
     failures: list[str] = []
 
@@ -271,6 +276,53 @@ async def main() -> None:
             check(True, f"{entity_id} pressed")
         except Exception as exc:  # noqa: BLE001
             check(False, f"{entity_id} press failed: {exc}")
+
+    if not live:
+        # 9. Indicator LED switch: service calls drive the coordinator
+        switch_entity_id = f"switch.{slug}_indicator_led"
+        check(
+            f"switch.{slug}_indicator_led" in states,
+            "indicator LED switch exists (firmware exposes DEVICE_CTRL)",
+        )
+        switch_state = hass.states.get(switch_entity_id)
+        check(
+            switch_state is not None and switch_state.state == "off",
+            f"indicator LED initially off ({switch_state and switch_state.state})",
+        )
+        await hass.services.async_call(
+            "switch", "turn_on", {"entity_id": switch_entity_id}, blocking=True
+        )
+        switch_state = hass.states.get(switch_entity_id)
+        check(
+            switch_state is not None and switch_state.state == "on",
+            f"indicator LED turned on ({switch_state and switch_state.state})",
+        )
+        check(
+            coordinator.data is not None
+            and (coordinator.data.device_ctrl or 0) & 8 == 8,
+            f"coordinator cache holds the LIGHT bit ({coordinator.data and coordinator.data.device_ctrl:#b})",
+        )
+        await hass.services.async_call(
+            "switch", "turn_off", {"entity_id": switch_entity_id}, blocking=True
+        )
+        switch_state = hass.states.get(switch_entity_id)
+        check(
+            switch_state is not None and switch_state.state == "off",
+            f"indicator LED turned off ({switch_state and switch_state.state})",
+        )
+
+        # 10. The poll interval backs off after repeated communication
+        # failures: 2 s * 2^3 = 16 s (the doubling is capped at 2^3 and the
+        # result at MAX_BACKOFF_INTERVAL).  Drive one refresh directly through
+        # the coordinator against a device that just dropped out of range
+        # (async_request_refresh is debounced and would race periodic polls).
+        coordinator._consecutive_failures = 5
+        coordinator._client._client.simulate_disconnect()
+        await coordinator._async_refresh(log_failures=False)
+        check(
+            coordinator.update_interval == timedelta(seconds=16),
+            f"poll interval backed off after repeated failures ({coordinator.update_interval})",
+        )
 
     await hass.async_stop(force=True)
 

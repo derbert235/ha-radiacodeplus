@@ -79,16 +79,22 @@ def decode_data_buf(data: bytes) -> dict[str, Any]:
         elif gid == GRP_RARE:
             if length - pos < 14:
                 break
+            # The temperature is an int16 centi-degrees value with a +20 degC
+            # offset; "h" (int16) instead of "H" (uint16) is what the
+            # 303Bryan/ha-radiacode clients use, so sub-zero temperatures
+            # decode to plausible values instead of ~600 degC.
             duration, dose_r, temperature_raw, charge_raw, _flags = struct.unpack(
-                "<IfHHH", data[pos : pos + 14]
+                "<IfhHH", data[pos : pos + 14]
             )
             pos += 14
             result["accumulated_duration_s"] = duration
             result["accumulated_dose_r"] = dose_r
             result["temperature"] = (temperature_raw - 2000) / 100.0
-            # The firmware occasionally reports charge 0; treat it as unknown.
-            if charge_raw > 0:
-                result["battery"] = charge_raw / 100.0
+            # Always expose the charge level (0-100 %).  The firmware can
+            # report 0 while the fuel gauge is uninitialised (e.g. USB
+            # power); the coordinator caches the last known value and keeps
+            # reporting it, the same policy as 303Bryan/ha-radiacode.
+            result["battery"] = charge_raw / 100.0
         elif gid == GRP_USER:
             # GRP_DoseCounter on RC-103: uint32 accumulated dose in µR + flags.
             if length - pos < 6:

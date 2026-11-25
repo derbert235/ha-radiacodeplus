@@ -34,6 +34,10 @@ MAX_SPECTRUM_INTERVAL = 600
 MIN_BATTERY_INTERVAL = 10
 MAX_BATTERY_INTERVAL = 3600
 
+# Cap for the exponential back-off of the poll interval after consecutive
+# communication failures (repeated reconnect attempts can flood the BLE stack).
+MAX_BACKOFF_INTERVAL = 600
+
 DOSE_UNIT_USV = "µSv/h"
 DOSE_UNIT_UR = "µR/h"
 DOSE_UNIT_USV_TOTAL = "µSv"
@@ -89,3 +93,14 @@ VSFR_CPS = 0x8020  # counts per second (uint32)
 VSFR_DR_uR_h = 0x8021  # dose rate in µR/h (uint32)
 VSFR_DS_uR = 0x8022  # accumulated dose in µR (uint32)
 VSFR_TEMP_degC = 0x8024  # temperature in °C (float)
+
+# DEVICE_CTRL (0x0500) is a little-endian uint32 bitfield.  The flag value
+# lives in the low bytes (verified against the working Arduino client and the
+# hardware-verified ha-radiacode integration), so the register is read/written
+# as a full uint32 and individual features are individual bits.
+VSFR_DEVICE_CTRL = 0x0500  # device control flags (bitfield)
+
+DEV_CTRL_PWR = 1 << 0
+DEV_CTRL_SOUND = 1 << 2
+DEV_CTRL_LIGHT = 1 << 3  # radiation / tx indicator LED
+DEV_CTRL_VIBRO = 1 << 4

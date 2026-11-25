@@ -57,6 +57,9 @@
     "button": {
       "reset_dose": { "name": "Reset accumulated dose" },
       "reset_spectrum": { "name": "Reset spectrum" }
+    },
+    "switch": {
+      "indicator_led": { "name": "Indicator LED" }
     }
   }
 }
