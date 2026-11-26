@@ -49,9 +49,11 @@ def main() -> int:
     target_dir = DIST / f"{domain}-{version}"
     target_zip = DIST / f"{domain}-{version}.zip"
 
-    if DIST.exists():
-        shutil.rmtree(DIST)
-    DIST.mkdir(parents=True)
+    # Only remove this version's artifacts: other released versions stay in
+    # dist/ as deployment snapshots for rollbacks (e.g. 0.4.0 / 0.4.2 / 0.5.0).
+    if target_dir.exists():
+        shutil.rmtree(target_dir)
+    DIST.mkdir(parents=True, exist_ok=True)
 
     files = collect_files(SRC)
     for path in files:
