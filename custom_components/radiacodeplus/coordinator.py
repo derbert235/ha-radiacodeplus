@@ -143,7 +143,11 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
 
         # Read the address from the entry every cycle: discovery under a
         # rotated BLE address updates entry.data without a reload.
-        address = self._entry.data.get(CONF_ADDRESS, self._address)
+        # habluetooth keys its advertisement history on the adapter-reported
+        # address, which is upper-case both for colon MACs (BlueZ, macOS
+        # use_bdaddr) and CoreBluetooth UUIDs; normalize a user-typed
+        # lower-case address so the lookup cannot miss on case.
+        address = self._entry.data.get(CONF_ADDRESS, self._address).upper()
         ble_device = bluetooth.async_ble_device_from_address(
             self.hass, address, connectable=True
         )
