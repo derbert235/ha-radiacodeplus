@@ -1,3 +1,7 @@
 bleak>=0.21.0
 pytest>=8.0
 homeassistant>=2024.6
+# Platform-specific deps of HA's PyPI wheel (absent from its metadata, imported unconditionally):
+aiousbwatcher
+aiohasupervisor
+serialx
