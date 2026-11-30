@@ -319,6 +319,26 @@ async def run() -> None:
     await client.disconnect()
     print("OK: DATA_BUF drain across windows")
 
+    # --- DATA_BUF: window cut mid-block (real-world ~1 KB boundary) ---
+    # Window 1 is truncated inside the big raw detector block, so RareData
+    # sits in the *next* window.  The old seq heuristic bailed out after
+    # window 1 and never saw it - byte equality must carry on.
+    window_cut = DATA_BUF_WINDOW_1[:1000]
+    client = protocol.RadiaCodeBLE(
+        FakeDevice(TEMP_ONLY_REGISTERS, (4, 15), [window_cut, DATA_BUF_WINDOW_2])
+    )
+    await client.connect()
+    info = await client.probe()
+    assert info.modern is False
+
+    buf = await client.read_data_buf(max_chunks=3, delay=0)
+    assert abs(buf["count_rate"] - 8.2) < 1e-6, buf
+    assert buf["battery"] == 87.0, buf
+    assert abs(buf["accumulated_dose_r"] - 1.08e-4) < 1e-9, buf
+    assert buf["records"] == ["RealTimeData", "RareData"], buf["records"]
+    await client.disconnect()
+    print("OK: DATA_BUF drain across a truncated window")
+
     # --- Firmware that replays the same window: the drain loop must stop early ---
     device = FakeDevice(TEMP_ONLY_REGISTERS, (4, 15), [DATA_BUF_WINDOW_1])
     device.data_buf_repeat = True

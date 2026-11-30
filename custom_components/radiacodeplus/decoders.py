@@ -44,7 +44,7 @@ GROUP_NAMES = {
 }
 
 
-def decode_data_buf_records(data: bytes) -> list[dict[str, Any]]:
+def _decode_data_buf_records_impl(data: bytes) -> tuple[list[dict[str, Any]], bool]:
     """Decode the DATA_BUF record stream into one dict per record.
 
     Records are returned in the order the firmware stores them, oldest first
@@ -72,6 +72,7 @@ def decode_data_buf_records(data: bytes) -> list[dict[str, Any]]:
     pos = 0
     length = len(data)
     next_seq: int | None = None
+    truncated = False
 
     while length - pos >= 7:
         seq, eid, gid, ts_offset = struct.unpack("<BBBi", data[pos : pos + 7])
@@ -80,6 +81,7 @@ def decode_data_buf_records(data: bytes) -> list[dict[str, Any]]:
         # Records are appended in sequence order; a seq jump means the window
         # is corrupted or truncated, so stop rather than mis-parsing.
         if next_seq is not None and seq != next_seq:
+            truncated = True
             break
         next_seq = (seq + 1) % 256
 
@@ -89,17 +91,24 @@ def decode_data_buf_records(data: bytes) -> list[dict[str, Any]]:
             # in the list to let callers check that the next window continues.
             if gid in (1, 2, 3):
                 if length - pos < 6:
+                    truncated = True
                     break
                 samples, _ms = struct.unpack_from("<HI", data, pos)
-                pos += 6 + {1: 8, 2: 16, 3: 14}[gid] * samples
+                body = 6 + {1: 8, 2: 16, 3: 14}[gid] * samples
+                if length - pos < body:
+                    truncated = True
+                    break
+                pos += body
                 records.append({"seq": seq, "eid": eid, "gid": gid, "ts_offset": ts_offset})
                 continue
+            truncated = True
             break
 
         record: dict[str, Any] = {"seq": seq, "eid": eid, "gid": gid, "ts_offset": ts_offset}
 
         if gid == GRP_REALTIME:
             if length - pos < 15:
+                truncated = True
                 break
             count_rate, dose_rate_rh, _c_err, _d_err, _flags, rt_flags = struct.unpack_from(
                 "<ffHHHB", data, pos
@@ -110,6 +119,7 @@ def decode_data_buf_records(data: bytes) -> list[dict[str, Any]]:
             record["realtime_flags"] = rt_flags
         elif gid == GRP_RAW_OR_DOSE:
             if length - pos < 8:
+                truncated = True
                 break
             raw_cps, raw_dose_rh = struct.unpack_from("<ff", data, pos)
             pos += 8
@@ -118,6 +128,7 @@ def decode_data_buf_records(data: bytes) -> list[dict[str, Any]]:
         elif gid in (GRP_DOSE_DB, GRP_USER, GRP_SCHEDULE):
             # DoseRateDB / UserData / ScheduleData share the same layout (16 bytes).
             if length - pos < 16:
+                truncated = True
                 break
             count, count_rate, dose_rate_rh, _err, _flags = struct.unpack_from(
                 "<IffHH", data, pos
@@ -129,6 +140,7 @@ def decode_data_buf_records(data: bytes) -> list[dict[str, Any]]:
                 record["window_count"] = count
         elif gid == GRP_RARE:
             if length - pos < 14:
+                truncated = True
                 break
             duration, dose_r, temperature_raw, charge_raw, _flags = struct.unpack(
                 "<IfhHH", data[pos : pos + 14]
@@ -145,16 +157,19 @@ def decode_data_buf_records(data: bytes) -> list[dict[str, Any]]:
             record["battery"] = charge_raw / 100.0
         elif gid == GRP_ACCEL:
             if length - pos < 6:
+                truncated = True
                 break
             pos += 6
         elif gid == GRP_EVENT:
             if length - pos < 4:
+                truncated = True
                 break
             event, _param, _flags = struct.unpack_from("<BBH", data, pos)
             pos += 4
             record["last_event"] = event
         elif gid in (GRP_RAW_CPS, GRP_RAW_DOSE):
             if length - pos < 6:
+                truncated = True
                 break
             value, _flags = struct.unpack_from("<fH", data, pos)
             pos += 6
@@ -163,11 +178,33 @@ def decode_data_buf_records(data: bytes) -> list[dict[str, Any]]:
             else:
                 record["raw_dose_rate_rh"] = value
         else:
+            truncated = True
             break
 
         records.append(record)
 
+    return records, truncated
+
+
+def decode_data_buf_records(data: bytes) -> list[dict[str, Any]]:
+    """Decode the DATA_BUF record stream into one dict per record.
+
+    Kept for backwards compatibility; see :func:`decode_data_buf_records_full`
+    for the richer return value (complete records + truncation flag).
+    """
+    records, _ = _decode_data_buf_records_impl(data)
     return records
+
+
+def decode_data_buf_records_full(data: bytes) -> tuple[list[dict[str, Any]], bool]:
+    """Decode the DATA_BUF stream; returns (records, truncated).
+
+    ``records`` only holds records whose body fits inside the window.  The
+    ``truncated`` flag is True when the window ended inside a record or the
+    stream is inconsistent - i.e. the next window continues mid-record and
+    the visible part of that record is unrecoverable from this window alone.
+    """
+    return _decode_data_buf_records_impl(data)
 
 
 def decode_data_buf(data: bytes) -> dict[str, Any]:

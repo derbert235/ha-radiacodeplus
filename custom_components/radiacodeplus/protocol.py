@@ -66,7 +66,7 @@ from .const import (
 from .decoders import (
     GROUP_NAMES,
     channel_energy,
-    decode_data_buf_records,
+    decode_data_buf_records_full,
     decode_spectrum,
 )
 from .framing import build_request, split_for_write
@@ -140,6 +140,7 @@ def _parse_len_string(data: bytes, pos: int) -> tuple[str, int]:
         return "", pos
     slen = data[pos]
     return data[pos + 1 : pos + 1 + slen].decode("ascii", "replace"), pos + 1 + slen
+
 
 
 class RadiaCodeBLE:
@@ -489,9 +490,16 @@ class RadiaCodeBLE:
         sample blocks - draining a few windows in a row makes them reachable.
         If the device answers with the same window again, the loop stops.
         """
+        # The firmware hands out one ~1 KB window per request and keeps
+        # repeating the same window once the buffer has been drained.
+        # Each window is decoded as its own complete record stream: merging
+        # concatenated windows would let a record's declared body size
+        # overshoot the window boundary and discard the records that follow
+        # it (including RareData).  Byte equality is the reliable "nothing
+        # new" signal; a sequence heuristic breaks on mid-window boundaries.
         merged: dict[str, Any] = {}
-        expected_seq: int | None = None
         seen: list[str] = []
+        prev_data: bytes | None = None
 
         for _ in range(max(1, max_chunks)):
             try:
@@ -499,15 +507,13 @@ class RadiaCodeBLE:
             except RadiaCodeError:
                 break
 
-            records = decode_data_buf_records(data)
-            if not records:
+            # The firmware keeps repeating the same window once the buffer
+            # has been drained - stop at byte equality.
+            if data == prev_data:
                 break
+            prev_data = data
 
-            if expected_seq is not None and records[0]["seq"] != expected_seq:
-                # The firmware handed back the same window again: nothing to drain.
-                break
-            expected_seq = (records[-1]["seq"] + 1) % 256
-
+            records, _truncated = decode_data_buf_records_full(data)
             for record in records:
                 name = GROUP_NAMES.get(record["gid"], f"group {record['gid']}")
                 if name not in seen:
@@ -515,8 +521,10 @@ class RadiaCodeBLE:
                 for key, value in record.items():
                     if key in ("seq", "eid", "gid", "ts_offset"):
                         continue
-                    merged[key] = value  # records and chunks arrive oldest first
+                    merged[key] = value  # chunks arrive oldest first
 
+            # RareData carries battery and accumulated dose; stop early once
+            # a complete RareData record is visible.
             if merged.get("battery") is not None and merged.get("accumulated_dose_r") is not None:
                 break
             if max_chunks > 1 and delay:
