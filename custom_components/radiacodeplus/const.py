@@ -65,12 +65,16 @@ EXCHANGE_MAGIC = b"\x01\xff\x12\xff"
 # Virtual strings (read via RD_VIRT_STRING)
 # ---------------------------------------------------------------------------
 VS_CONFIGURATION = 0x0002
+VS_FW_DESCRIPTOR = 0x0003
 VS_SERIAL_NUMBER = 0x0008
 VS_TEXT_MESSAGE = 0x000F
+VS_MEM_SNAPSHOT = 0x00E0
 VS_DATA_BUF = 0x0100
 VS_SFR_FILE = 0x0101
 VS_SPECTRUM = 0x0200
 VS_ENERGY_CALIB = 0x0202
+VS_SPEC_ACCUM = 0x0205
+VS_SPEC_DIFF = 0x0206
 
 # ---------------------------------------------------------------------------
 # Virtual special function registers (modern firmware >= 4.8)

@@ -21,6 +21,7 @@ import datetime
 import logging
 import re
 import struct
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -36,6 +37,7 @@ except ImportError:  # bleak >= 3.0
 from .const import (
     CMD_FW_SIGNATURE,
     CMD_GET_SERIAL,
+    CMD_GET_STATUS,
     CMD_GET_VERSION,
     CMD_RD_VIRT_SFR_BATCH,
     CMD_RD_VIRT_STRING,
@@ -50,6 +52,9 @@ from .const import (
     VS_CONFIGURATION,
     VS_DATA_BUF,
     VS_SFR_FILE,
+    VS_SPECTRUM,
+    VS_TEXT_MESSAGE,
+    WRITE_UUID,
     VSFR_CR_LEV1_cp10s,
     VSFR_CR_LEV2_cp10s,
     VSFR_CR_UNITS,
@@ -60,10 +65,7 @@ from .const import (
     VSFR_DR_LEV2_uR_h,
     VSFR_DR_uR_h,
     VSFR_DS_uR,
-    VSFR_SYS_STATUS,
     VSFR_TEMP_degC,
-    VS_SPECTRUM,
-    WRITE_UUID,
 )
 from .decoders import (
     GROUP_NAMES,
@@ -265,8 +267,8 @@ class RadiaCodeBLE:
                 )
             return payload[4:]
 
-    async def _read_virtual_string(self, vs_id: int) -> bytes:
-        resp = await self._execute(CMD_RD_VIRT_STRING, struct.pack("<I", vs_id))
+    async def _read_virtual_string(self, vs_id: int, timeout: float = COMMAND_TIMEOUT) -> bytes:
+        resp = await self._execute(CMD_RD_VIRT_STRING, struct.pack("<I", vs_id), timeout=timeout)
         if len(resp) < 8:
             raise RadiaCodeError(f"Short response for virtual string {vs_id:#06x}")
         retcode, flen = struct.unpack("<II", resp[:8])
@@ -437,7 +439,49 @@ class RadiaCodeBLE:
         # Alarm thresholds may exist even without the real-time registers.
         await self._load_alarm_limits()
 
+        await self._probe_battery_sources()
         return self.info
+
+    async def _probe_battery_sources(self) -> None:
+        """Diagnostic reads: does this firmware expose a battery besides
+        the RareData record in DATA_BUF?
+
+        Battery and accumulated dose are - on every known firmware
+        generation - only carried by the RareData (gid 3) record.  The SFR
+        description file lists everything the firmware actually exposes;
+        logging the parts that mention power or charge (and the raw
+        GET_STATUS / text message) gives a live answer without a second
+        device in range.  The probe is best-effort: it must never fail the
+        main handshake.
+        """
+        try:
+            sfr_file = await self.read_sfr_file()
+        except Exception as err:  # noqa: BLE001 - best-effort diagnostic
+            LOGGER.debug("SFR file not available: %s", err)
+            sfr_file = None
+        if sfr_file is not None:
+            lines = [ln for ln in sfr_file.splitlines() if ln.strip()]
+            hits = [
+                ln for ln in lines
+                if re.search(r"batt|charge|power|pwr|volt|akk", ln, re.I)
+            ]
+            LOGGER.info(
+                "SFR file: %d registers; power/battery candidates: %s",
+                len(lines),
+                " | ".join(hits) if hits else "none (battery only via DATA_BUF RareData)",
+            )
+        try:
+            status = await self.get_status()
+            if status is not None:
+                LOGGER.debug("GET_STATUS raw: %s", status.hex(" "))
+        except Exception as err:  # noqa: BLE001 - best-effort diagnostic
+            LOGGER.debug("GET_STATUS not available: %s", err)
+        try:
+            message = await self.read_text_message()
+            if message:
+                LOGGER.info("Device text message: %r", message)
+        except Exception as err:  # noqa: BLE001 - best-effort diagnostic
+            LOGGER.debug("TEXT_MESSAGE not available: %s", err)
 
     async def read_realtime(self) -> dict[str, float]:
         """Read count rate, dose rate, accumulated dose and temperature."""
@@ -469,66 +513,23 @@ class RadiaCodeBLE:
         return values[0]
 
     async def read_sfr_file(self) -> str | None:
-        """Read the SFR_FILE virtual string (VS 0x101).
+        """Read the device's SFR description file (VS SFR_FILE, ASCII).
 
-        The device exposes a directory of all available SFRs with their
-        addresses, sizes, and types.  This is a diagnostic that may reveal
-        a battery-related SFR we don't know about yet.
+        The file lists every virtual SFR the firmware exposes, including ones
+        that are not in the known register tables - useful to verify whether a
+        firmware generation carries a battery/charge register.
         """
-        try:
-            data = await self._read_virtual_string(VS_SFR_FILE)
-            return data.decode("cp1251", errors="replace")
-        except RadiaCodeError:
-            return None
+        data = await self._read_virtual_string(VS_SFR_FILE, timeout=5.0)
+        return data.decode("cp1251", "replace")
 
-    async def read_sys_status(self) -> int | None:
-        """Read the SYS_STATUS register (0xFFFF000B).
+    async def read_text_message(self) -> str | None:
+        """Read the device's on-LCD text message (VS TEXT_MESSAGE)."""
+        data = await self._read_virtual_string(VS_TEXT_MESSAGE, timeout=3.0)
+        return data.decode("cp1251", "replace")
 
-        This system register may contain battery/charging status bits.
-        Returns None if the register is not available.
-        """
-        values = await self._read_sfr_batch([VSFR_SYS_STATUS])
-        return values[0]
-
-    async def diagnose_battery_sources(self) -> dict[str, Any]:
-        """Diagnose all possible battery sources on the device.
-
-        Returns a dict with:
-        - sfr_file: the SFR_FILE content (or None)
-        - sys_status: the SYS_STATUS register value (or None)
-        - rare_data: the last RareData record from DATA_BUF (or None)
-        """
-        result: dict[str, Any] = {
-            "sfr_file": None,
-            "sys_status": None,
-            "rare_data": None,
-        }
-
-        # 1. Read SFR_FILE to discover available SFRs
-        try:
-            result["sfr_file"] = await self.read_sfr_file()
-        except Exception as e:
-            LOGGER.debug("SFR_FILE read failed: %s", e)
-
-        # 2. Read SYS_STATUS register
-        try:
-            result["sys_status"] = await self.read_sys_status()
-        except Exception as e:
-            LOGGER.debug("SYS_STATUS read failed: %s", e)
-
-        # 3. Read DATA_BUF and look for RareData
-        try:
-            buf = await self.read_data_buf(max_chunks=5, delay=0.5)
-            if buf.get("battery") is not None:
-                result["rare_data"] = {
-                    "battery": buf.get("battery"),
-                    "accumulated_dose_r": buf.get("accumulated_dose_r"),
-                    "temperature": buf.get("temperature"),
-                }
-        except Exception as e:
-            LOGGER.debug("DATA_BUF read failed: %s", e)
-
-        return result
+    async def get_status(self) -> bytes | None:
+        """Raw response of GET_STATUS (0x0005) - diagnostic only."""
+        return await self._execute(CMD_GET_STATUS, timeout=3.0)
 
     async def set_light(self, on: bool) -> None:
         """Turn the radiation / tx indicator LED on or off.
@@ -544,15 +545,23 @@ class RadiaCodeBLE:
         value = raw | DEV_CTRL_LIGHT if on else raw & ~DEV_CTRL_LIGHT
         await self._write_sfr(VSFR_DEVICE_CTRL, struct.pack("<I", value))
 
-    async def read_data_buf(self, max_chunks: int = 1, delay: float = 1.0) -> dict[str, Any]:
+    async def read_data_buf(
+        self,
+        max_chunks: int = 1,
+        delay: float = 1.0,
+        max_seconds: float | None = None,
+    ) -> dict[str, Any]:
         """Read the buffered measurement stream and return the latest values.
 
         The firmware answers with about one kilobyte of records per request and
         hands out the next window on the following request. Battery and
         accumulated dose live in the RareData record, which the device writes
         only about once a minute and which can sit behind the large raw detector
-        sample blocks - draining a few windows in a row makes them reachable.
-        If the device answers with the same window again, the loop stops.
+        sample blocks - a whole minute of raw blocks (~12 KB) can separate a
+        new RareData record from the newest records, so the drain keeps reading
+        windows until the RareData is visible, the buffer is drained (the
+        firmware repeats the same window), the chunk cap or the time budget is
+        reached.
         """
         # The firmware hands out one ~1 KB window per request and keeps
         # repeating the same window once the buffer has been drained.
@@ -564,8 +573,9 @@ class RadiaCodeBLE:
         merged: dict[str, Any] = {}
         seen: list[str] = []
         prev_data: bytes | None = None
+        started = time.monotonic() if max_seconds else None
 
-        for _ in range(max(1, max_chunks)):
+        for chunk in range(max(1, max_chunks)):
             try:
                 data = await self._read_virtual_string(VS_DATA_BUF)
             except RadiaCodeError:
@@ -591,7 +601,13 @@ class RadiaCodeBLE:
             # a complete RareData record is visible.
             if merged.get("battery") is not None and merged.get("accumulated_dose_r") is not None:
                 break
-            if max_chunks > 1 and delay:
+            # Time budget: keep the cycle from stalling on the BLE link.
+            if (
+                max_seconds is not None
+                and time.monotonic() - started >= max_seconds
+            ):
+                break
+            if chunk + 1 < max(1, max_chunks) and delay:
                 await asyncio.sleep(delay)
 
         if seen:
