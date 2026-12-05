@@ -108,15 +108,25 @@ Firmware 4.14 hat zwar kein CPS/DR/DS-Register, aber `TEMP_degC` (0x8024)
 funktioniert bereits – die Integration nutzt das Register, wenn verfügbar.
 
 **Wann liefert das Gerät `RareData`?** Batterie und akkumulierte Dosis existieren
-ausschließlich als `gid 3`-Record. Auf der RC-103 (4.15) wurden in einem
-mitgeschnittenen Fenster (1048 Bytes) nur `RealTimeData` und zwei
-Sample-Blöcke (`eid 1, gid 1`) übertragen – die Blöcke belegen fast das ganze
-Fenster. Die Integration liest daher mehrere Fenster hintereinander (`seq`
-muss lückenlos weiterlaufen; bricht die Kette ab, hat das Gerät dasselbe Fenster
-noch einmal gesendet) und bricht ab, sobald Batterie *und* Akkumulation gefunden
-sind. Die Referenz-Integration (303Bryan/ha-radiacode) beschreibt dasselbe
-Verhalten: `RareData` kommt etwa einmal pro Minute, und der Wert wird über Polls
-hinweg gecacht.
+ausschließlich als `gid 3`-Record (verifiziert über die komplette SFR-Liste der
+Referenz-Bibliothek `radiacode`/cdump: es gibt keinen Batterie-Register). Auf der
+RC-103 (4.15) wurden in einem mitgeschnittenen Fenster (1048 Bytes) nur
+`RealTimeData` und zwei Sample-Blöcke (`eid 1, gid 1`) übertragen – die Blöcke
+belegen fast das ganze Fenster. `RareData` kommt etwa einmal pro Minute und kann
+hinter einer ganzen Minute Raw-Blöcken (~12 KB) liegen.
+
+Die Integration liest daher im „Hunt"-Modus (solange Batterie/akkumulierte Dosis
+noch nie gesehen wurden) mit verkürztem Intervall (max. 15 s) und drained den
+Buffer über bis zu 16 Fenster (Zeitbudget 15 s), abgebrochen bei
+- gefundenem `RareData` (Batterie **und** Akkumulation),
+- byte-identischem Fenster (Buffer drained – das Gerät sendet dasselbe Fenster
+  noch einmal, statt einer seq-Prüfung, weil eine abgeschnittene Fenster-Kette
+  sonst zu früh abbricht),
+- Cap oder Zeitbudget.
+
+Die Referenz-Integration (303Bryan/ha-radiacode) liest einmal pro Poll und
+cached den Wert über Polls hinweg; die Integration macht dasselbe (Letzter
+bekannter Wert bleibt sichtbar) zusätzlich mit dem durchgreifenderen Drain.
 
 ## 7. Spektrum
 

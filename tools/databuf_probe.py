@@ -100,6 +100,10 @@ async def main() -> int:
     parser.add_argument("--reads", type=int, default=10)
     parser.add_argument("--gap", type=float, default=5.0)
     parser.add_argument("--wait", type=float, default=300.0, help="max seconds to wait for the device to wake up")
+    parser.add_argument("--hunt", type=float, default=0.0,
+                        help="keep reading DATA_BUF every --gap seconds until a RareData record shows up or this many minutes pass (0 = plain reads mode)")
+    parser.add_argument("--mem-snapshot", action="store_true",
+                        help="also read the MEM_SNAPSHOT virtual string (0x00E0) once and hexdump it")
     args = parser.parse_args()
 
     deadline = time.time() + args.wait
@@ -120,9 +124,46 @@ async def main() -> int:
         info = await client.probe()
         print(f"Firmware {info.firmware}, real-time registers: {info.modern}")
 
+        # Diagnostic reads: what else does this firmware expose?
+        for label, coro in (
+            ("SFR_FILE (0x0101)", client.read_sfr_file()),
+            ("TEXT_MESSAGE (0x000F)", client.read_text_message()),
+        ):
+            try:
+                text = await coro
+                text = (text or "").replace("\x00", "")
+                print(f"--- {label}: {len(text)} chars ---")
+                print(text[:2000])
+            except protocol.RadiaCodeError as err:
+                print(f"--- {label}: {err} ---")
+        try:
+            status = await client.get_status()
+            print(f"--- GET_STATUS (0x0005): {status.hex(' ') if status is not None else None} ---")
+        except protocol.RadiaCodeError as err:
+            print(f"--- GET_STATUS: {err} ---")
+        if args.mem_snapshot:
+            try:
+                mem = await client._read_virtual_string(0x00E0)
+                print(f"--- MEM_SNAPSHOT (0x00E0): {len(mem)} bytes ---")
+                for off in range(0, min(len(mem), 2048), 16):
+                    chunk = mem[off: off + 16]
+                    ascii_ = "".join(chr(b) if 32 <= b < 127 else "." for b in chunk)
+                    print(f"{off:06x}  {chunk.hex(' '):<48}  {ascii_}")
+            except protocol.RadiaCodeError as err:
+                print(f"--- MEM_SNAPSHOT: {err} ---")
+
         first_seq = None
         rare_seen = 0
-        for i in range(1, args.reads + 1):
+        rare_found = False
+        hunt_deadline = time.time() + args.hunt * 60 if args.hunt else None
+        i = 0
+        while True:
+            i += 1
+            if hunt_deadline is None and i > args.reads:
+                break
+            if hunt_deadline is not None and time.time() > hunt_deadline:
+                break
+
             data = await client._read_virtual_string(const.VS_DATA_BUF)
             recs = records(data)
             decoded = decoders.decode_data_buf(data)
@@ -134,13 +175,28 @@ async def main() -> int:
             )
             if any(g == 3 for _s, _e, g, _t in recs):
                 rare_seen += 1
+                if not rare_found:
+                    rare_found = True
+                    rare_records = [
+                        r for r in decoders.decode_data_buf_records_full(data)
+                        if r["gid"] == 3
+                    ]
+                    print("   ** RareData found! records:", rare_records)
+                    print("   ** decoded window:", decoded)
+                    open("tools/data_buf_rare.bin", "wb").write(data)
+                    print("   ** raw window saved to tools/data_buf_rare.bin")
+                    break
             if recs:
                 if first_seq is not None and recs[0][0] == first_seq:
                     print("   -> firmware returns the SAME records again (buffer is not drained)")
                 first_seq = recs[0][0]
             await asyncio.sleep(args.gap)
 
-        print(f"\nRareData (gid 3) seen in {rare_seen} of {args.reads} reads.")
+        if hunt_deadline is not None:
+            print(f"\nHunt finished: RareData (gid 3) seen in {rare_seen} reads "
+                  f"within {args.hunt:g} min.")
+        else:
+            print(f"\nRareData (gid 3) seen in {rare_seen} of {args.reads} reads.")
     except protocol.RadiaCodeError as err:
         print(f"Error: {err}")
         return 1

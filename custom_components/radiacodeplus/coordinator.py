@@ -32,6 +32,12 @@ LOGGER = logging.getLogger(__name__)
 # Raw DATA_BUF dose values are in Roentgen; convert to µR (1 R = 1e6 µR).
 _R_TO_UR = 1_000_000.0
 
+# The RareData record (battery, accumulated dose) is written about once a
+# minute.  Until the first one has been seen, poll this often - faster than
+# the configured interval - so the value appears within a couple of minutes
+# instead of waiting for a lucky 60 s alignment.
+HUNT_POLL_INTERVAL = 15
+
 
 @dataclass
 class RadiaCodeData:
@@ -78,9 +84,13 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
         self._consecutive_failures = 0
         self._cached = RadiaCodeData()
         self._spectrum_every = max(1, round(self._spectrum_interval / poll_interval))
-        # DATA_BUF is handed out in ~1 KB chunks; drain a few of them while
-        # battery/accumulated dose (RareData records) are still unknown.
-        self._buffer_chunks = 3
+        # DATA_BUF is handed out in ~1 KB chunks.  The RareData record
+        # (battery, accumulated dose) is written only about once a minute and
+        # can sit behind a whole minute of raw detector blocks (~12 KB), so
+        # the drain reads up to this many chunks - capped in time so a slow
+        # link never stalls the cycle.
+        self._buffer_chunks = 16
+        self._buffer_budget_s = 15.0
         # Record groups the device actually sent with the last DATA_BUF read -
         # handy for diagnosing missing battery/accumulated dose values.
         self._last_records: list[str] = []
@@ -127,12 +137,21 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
         # Back off the poll rate after repeated communication failures so a
         # flaky or powered-off device is not hammered with GATT reconnects;
         # the first successful cycle restores the configured interval.
+        # While battery/accumulated dose have never been seen, poll faster
+        # (hunt mode): the RareData record is written about once a minute, so
+        # a faster cadence raises the odds of reading it before it scrolls
+        # out of the ~1 KB window.
+        hunting = (
+            self._cached.battery is None or self._cached.accumulated_dose_ur is None
+        )
         interval = poll_interval
         if self._consecutive_failures >= 2:
             interval = min(
                 interval * 2 ** min(self._consecutive_failures - 1, 3),
                 MAX_BACKOFF_INTERVAL,
             )
+        elif hunting:
+            interval = min(interval, HUNT_POLL_INTERVAL)
         self.update_interval = timedelta(seconds=interval)
         self._spectrum_interval = int(
             options.get(CONF_SPECTRUM_INTERVAL, DEFAULT_SPECTRUM_INTERVAL)
@@ -233,12 +252,14 @@ class RadiaCodeCoordinator(DataUpdateCoordinator[RadiaCodeData]):
         needs_buffer = True
 
         if needs_buffer:
-            # RareData is written about once a minute and can sit behind the
-            # large raw detector blocks, so drain a few 1 KB windows while the
-            # battery/accumulated dose values are still missing.
+            # RareData is written about once a minute and can sit behind a
+            # whole minute of raw detector blocks, so drain the buffer while
+            # the battery/accumulated dose values are still missing.
             hunt = data.battery is None or data.accumulated_dose_ur is None
             buffered = await client.read_data_buf(
-                max_chunks=self._buffer_chunks if hunt else 1
+                max_chunks=self._buffer_chunks if hunt else 1,
+                delay=0.25 if hunt else 0.0,
+                max_seconds=self._buffer_budget_s if hunt else None,
             )
             # On firmware without the real-time registers DATA_BUF is the only
             # source, so its values always win. Otherwise they only fill the gaps.

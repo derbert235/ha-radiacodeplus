@@ -125,6 +125,9 @@ class FakeClient:
         if command == const.CMD_SET_EXCHANGE or command == const.CMD_SET_TIME:
             return b""
 
+        if command == const.CMD_GET_STATUS:
+            return struct.pack("<I", 0x0000_0001)
+
         if command == const.CMD_GET_VERSION:
             major, minor = self.firmware
             # uint8-length-prefixed date strings, as on the real device
@@ -156,6 +159,13 @@ class FakeClient:
             vs_id = struct.unpack("<I", args[:4])[0]
             if vs_id == const.VS_CONFIGURATION:
                 data = CONFIG_TEXT.encode("cp1251")
+            elif vs_id == const.VS_SFR_FILE:
+                data = (
+                    "0x8000:DR_LEV1_uR_h\n0x8001:DR_LEV2_uR_h\n"
+                    "0x8024:TEMP_degC\n0x0500:DEVICE_CTRL\n"
+                ).encode("ascii")
+            elif vs_id == const.VS_TEXT_MESSAGE:
+                data = b"RadiaCode RC-100"
             elif vs_id == const.VS_DATA_BUF:
                 self.data_buf_reads += 1
                 if self._data_buf_windows:
@@ -338,6 +348,33 @@ async def run() -> None:
     assert buf["records"] == ["RealTimeData", "RareData"], buf["records"]
     await client.disconnect()
     print("OK: DATA_BUF drain across a truncated window")
+
+    # --- DATA_BUF: RareData deep behind a backlog of raw blocks ---
+    # A whole minute of raw detector blocks (~12 KB) can sit in front of the
+    # RareData record; the drain has to walk through all of them to reach it.
+    def raw_window(seq: int, samples: int = 123) -> bytes:
+        return (
+            struct.pack("<BBBi", seq, 1, 1, 0)
+            + struct.pack("<HI", samples, 5000)
+            + b"\x00" * (samples * 8)
+        )
+
+    backlog = [raw_window(60 + i) for i in range(12)]
+    backlog.append(
+        struct.pack("<BBBi", 72, 0, 3, 40)
+        + struct.pack("<IfHHH", 3600, 2.0e-4, 2150, 6200, 0)
+    )
+    client = protocol.RadiaCodeBLE(
+        FakeDevice(TEMP_ONLY_REGISTERS, (4, 15), backlog)
+    )
+    await client.connect()
+    buf = await client.read_data_buf(max_chunks=16, delay=0, max_seconds=30)
+    assert buf["battery"] == 62.0, buf
+    assert abs(buf["accumulated_dose_r"] - 2.0e-4) < 1e-9, buf
+    assert abs(buf["temperature"] - 1.5) < 1e-6, buf
+    assert client._client.data_buf_reads == 13, f"expected 13 reads, got {client._client.data_buf_reads}"
+    await client.disconnect()
+    print("OK: DATA_BUF drain reaches RareData deep in the backlog")
 
     # --- Firmware that replays the same window: the drain loop must stop early ---
     device = FakeDevice(TEMP_ONLY_REGISTERS, (4, 15), [DATA_BUF_WINDOW_1])
