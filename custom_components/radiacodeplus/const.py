@@ -65,16 +65,12 @@ EXCHANGE_MAGIC = b"\x01\xff\x12\xff"
 # Virtual strings (read via RD_VIRT_STRING)
 # ---------------------------------------------------------------------------
 VS_CONFIGURATION = 0x0002
-VS_FW_DESCRIPTOR = 0x0003
 VS_SERIAL_NUMBER = 0x0008
 VS_TEXT_MESSAGE = 0x000F
-VS_MEM_SNAPSHOT = 0x00E0
 VS_DATA_BUF = 0x0100
 VS_SFR_FILE = 0x0101
 VS_SPECTRUM = 0x0200
 VS_ENERGY_CALIB = 0x0202
-VS_SPEC_ACCUM = 0x0205
-VS_SPEC_DIFF = 0x0206
 
 # ---------------------------------------------------------------------------
 # Virtual special function registers (modern firmware >= 4.8)
@@ -103,6 +99,7 @@ VSFR_TEMP_degC = 0x8024  # temperature in °C (float)
 # hardware-verified ha-radiacode integration), so the register is read/written
 # as a full uint32 and individual features are individual bits.
 VSFR_DEVICE_CTRL = 0x0500  # device control flags (bitfield)
+VSFR_SYS_STATUS = 0xFFFF000B  # system status (may contain battery/charging bits)
 
 DEV_CTRL_PWR = 1 << 0
 DEV_CTRL_SOUND = 1 << 2

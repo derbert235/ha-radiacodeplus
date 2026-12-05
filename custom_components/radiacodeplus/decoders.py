@@ -142,7 +142,7 @@ def _decode_data_buf_records_impl(data: bytes) -> tuple[list[dict[str, Any]], bo
             if length - pos < 14:
                 truncated = True
                 break
-            duration, dose_r, temperature_raw, charge_raw, _flags = struct.unpack(
+            duration, dose_r, temperature_raw, charge_raw, flags = struct.unpack(
                 "<IfhHH", data[pos : pos + 14]
             )
             pos += 14
@@ -155,6 +155,10 @@ def _decode_data_buf_records_impl(data: bytes) -> tuple[list[dict[str, Any]], bo
             # A zero is a valid reading, so pass it through; the coordinator
             # gates implausible values and keeps the last known reading.
             record["battery"] = charge_raw / 100.0
+            # Flags: bit 0x2000 indicates charging (verified against the
+            # reference decoder and field observations).
+            record["flags"] = flags
+            record["charging"] = bool(flags & 0x2000)
         elif gid == GRP_ACCEL:
             if length - pos < 6:
                 truncated = True
