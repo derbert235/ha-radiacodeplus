@@ -1,0 +1,884 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RadiaCode – Original-Display</title>
+<!--
+  RadiaCodePlus – Nachbau des RC-10x-LCD-Displays als einfache HTML-Seite.
+
+  Installation:
+    1. Diese Datei nach <HA-Config>/www/radiacode_display.html kopieren.
+    2. Im Dashboard eine einfache iframe-Karte einfügen, z. B.:
+
+         type: iframe
+         url: /local/radiacode_display.html?entity=treppe_radiacode_103_rc_103_008574&token=DEIN_TOKEN
+         aspect_ratio: 70%
+
+    3. Alternativ: Datei direkt im Browser öffnen (z. B. mit ?demo=1 für
+       Testdaten ohne Home Assistant).
+
+  URL-Parameter:
+    ha      Basis-URL der HA-Instanz (Standard: gleicher Origin, z. B. /local/...)
+    token   Long-Lived-Access-Token (auch ?access_token=... möglich)
+    entity  Entity-Präfix des Geräts, z. B. treppe_radiacode_103_rc_103_008574
+            (ohne Präfix wird automatisch per "/api/states" gesucht)
+    poll    Abfrageintervall in Sekunden (Standard 5)
+    demo    1 = Demo-Modus mit simulierten Messwerten
+
+  Hinweis: Der Token gewährt API-Zugriff – für die Einbindung in ein
+  Dashboard empfiehlt sich ein eigener, möglichst rechtearmer HA-Benutzer.
+  Einstellungen lassen sich auch im Browser speichern (Zahnrad oben rechts).
+-->
+<style>
+  :root {
+    --bg: #14171c; --panel: #1d222a; --fg: #e8eaed; --muted: #98a2ad;
+    --line: #2c333d; --accent: #8fce6e;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #eef0f3; --panel: #ffffff; --fg: #1d2126; --muted: #5d6771; --line: #d7dce2; }
+    .bezel { background: #23272d; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 920px; margin: 0 auto; padding: 18px 14px 28px; display: flex; flex-direction: column; gap: 14px; }
+
+  .bezel {
+    background: #23272d; border-radius: 18px; padding: 14px;
+    box-shadow: 0 8px 28px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.07);
+  }
+  #lcd { width: 100%; display: block; border-radius: 6px; background: #9db868;
+         box-shadow: inset 0 0 14px rgba(0,0,0,.30); }
+  .device-label {
+    margin-top: 8px; text-align: center; color: var(--muted);
+    font-size: 11px; letter-spacing: .14em; text-transform: uppercase;
+  }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .panel > header { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+  .panel h2 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .panel .info { font-size: 12px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  #spec { width: 100%; height: 170px; display: block; }
+
+  #ident { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 3px 18px; }
+  #ident .row { display: flex; gap: 8px; font-size: 13px; }
+  #ident dt { color: var(--muted); min-width: 86px; }
+  #ident dd { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+  #status { color: var(--muted); font-size: 12px; display: flex; gap: 14px; flex-wrap: wrap;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  #status .err { color: #e0616a; }
+
+  #gear {
+    position: fixed; top: 10px; right: 12px; z-index: 20; cursor: pointer;
+    background: var(--panel); color: var(--fg); border: 1px solid var(--line);
+    border-radius: 9px; padding: 5px 9px; font-size: 17px; line-height: 1;
+  }
+  .cfg {
+    position: fixed; top: 52px; right: 12px; z-index: 20; width: 310px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.35);
+  }
+  .cfg h3 { margin: 0 0 6px; font-size: 14px; }
+  .cfg label { display: block; margin: 9px 0; font-size: 12px; color: var(--muted); }
+  .cfg input[type="text"], .cfg input[type="password"], .cfg input[type="number"] {
+    width: 100%; margin-top: 3px; padding: 6px 8px; font-size: 13px;
+    border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--fg);
+  }
+  .cfg .row { display: flex; gap: 8px; margin-top: 12px; }
+  .cfg button { flex: 1; padding: 8px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer;
+                background: var(--accent); color: #142608; }
+  .cfg button.ghost { background: transparent; border: 1px solid var(--muted); color: var(--muted); }
+  .cfg .hint { font-size: 11px; color: var(--muted); margin: 10px 0 0; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <section>
+    <div class="bezel"><canvas id="lcd" width="832" height="312"></canvas></div>
+    <div class="device-label">RadiaCode · Original-Display-Nachbau</div>
+  </section>
+
+  <section class="panel">
+    <header>
+      <h2>Spektrum (128 Kanäle)</h2>
+      <span class="info" id="spec-info">–</span>
+    </header>
+    <canvas id="spec" width="880" height="170"></canvas>
+  </section>
+
+  <section class="panel">
+    <header><h2>Gerät</h2></header>
+    <dl id="ident"></dl>
+  </section>
+
+  <footer id="status"><span>Lade…</span></footer>
+</main>
+
+<button id="gear" title="Einstellungen">⚙</button>
+<div id="cfg" class="cfg hidden">
+  <h3>Verbindung zu Home Assistant</h3>
+  <label>HA-URL
+    <input type="text" id="cfg-ha" placeholder="http://192.168.2.180:8123">
+  </label>
+  <label>Long-Lived-Token
+    <input type="password" id="cfg-token" placeholder="eyJhbGciOi...">
+  </label>
+  <label>Entity-Präfix (leer = automatisch suchen)
+    <input type="text" id="cfg-prefix" placeholder="treppe_radiacode_103_rc_103_008574">
+  </label>
+  <label>Abfrageintervall (Sekunden)
+    <input type="number" id="cfg-poll" min="2" max="120" step="1">
+  </label>
+  <label><input type="checkbox" id="cfg-demo"> Demo-Modus (simulierte Werte)</label>
+  <div class="row">
+    <button id="cfg-save">Speichern</button>
+    <button id="cfg-clear" class="ghost">Zurücksetzen</button>
+  </div>
+  <p class="hint">Werte werden nur lokal in diesem Browser gespeichert (localStorage).
+     Der Token ist über die HA-API leerheitslos – besser ein eigener HA-Benutzer dafür anlegen.</p>
+</div>
+
+<script>
+"use strict";
+/* =========================================================================
+   Reine Logik (Testbar, ohne DOM)
+   ========================================================================= */
+
+/* 5x7-Pixel-Font (Zeilen von oben nach unten, '#' = leuchtendes Pixel). */
+const FONT = {
+  "0": [".###.","#...#","#..##","#.#.#","##..#","#...#",".###."],
+  "1": ["..#..",".##..","..#..","..#..","..#..","..#..",".###."],
+  "2": [".###.","#...#","....#","...#.","..#..",".#...","#####"],
+  "3": ["#####","...#.","..#..","...#.","....#","#...#",".###."],
+  "4": ["...#.","..##.",".#.#.","#..#.","#####","...#.","...#."],
+  "5": ["#####","#....","####.","....#","....#","#...#",".###."],
+  "6": ["..##.",".#...","#....","####.","#...#","#...#",".###."],
+  "7": ["#####","....#","...#.","..#..",".#...",".#...",".#..."],
+  "8": [".###.","#...#","#...#",".###.","#...#","#...#",".###."],
+  "9": [".###.","#...#","#...#",".####","....#","...#.",".##.."],
+  "A": [".###.","#...#","#...#","#####","#...#","#...#","#...#"],
+  "B": ["####.","#...#","#...#","####.","#...#","#...#","####."],
+  "C": [".###.","#...#","#....","#....","#....","#...#",".###."],
+  "D": ["####.","#...#","#...#","#...#","#...#","#...#","####."],
+  "E": ["#####","#....","#....","####.","#....","#....","#####"],
+  "F": ["#####","#....","#....","####.","#....","#....","#...."],
+  "G": [".###.","#...#","#....","#.###","#...#","#...#",".###."],
+  "H": ["#...#","#...#","#...#","#####","#...#","#...#","#...#"],
+  "I": [".###.","..#..","..#..","..#..","..#..","..#..",".###."],
+  "J": ["..###","...#.","...#.","...#.","...#.","#..#.",".##.."],
+  "K": ["#...#","#..#.","#.#..","##...","#.#..","#..#.","#...#"],
+  "L": ["#....","#....","#....","#....","#....","#....","#####"],
+  "M": ["#...#","##.##","#.#.#","#.#.#","#...#","#...#","#...#"],
+  "N": ["#...#","##..#","#.#..","#..#.","#...#","#...#","#...#"],
+  "O": [".###.","#...#","#...#","#...#","#...#","#...#",".###."],
+  "P": ["####.","#...#","#...#","####.","#....","#....","#...."],
+  "Q": [".###.","#...#","#...#","#...#","#.#.#","#..#.",".##.#"],
+  "R": ["####.","#...#","#...#","####.","#.#..","#..#.","#...#"],
+  "S": [".####","#....","#....",".###.","....#","....#","####."],
+  "T": ["#####","..#..","..#..","..#..","..#..","..#..","..#.."],
+  "U": ["#...#","#...#","#...#","#...#","#...#","#...#",".###."],
+  "V": ["#...#","#...#","#...#","#...#","#...#",".#.#.","..#.."],
+  "W": ["#...#","#...#","#...#","#.#.#","#.#.#","##.##","#...#"],
+  "X": ["#...#","#...#",".#.#.","..#..",".#.#.","#...#","#...#"],
+  "Y": ["#...#","#...#",".#.#.","..#..","..#..","..#..","..#.."],
+  "Z": ["#####","....#","...#.","..#..",".#...","#....","#####"],
+  " ": [".....",".....",".....",".....",".....",".....","....."],
+  ".": [".....",".....",".....",".....",".....",".##..",".##.."],
+  ",": [".....",".....",".....",".....",".##..",".##..",".#..."],
+  "-": [".....",".....",".....","#####",".....",".....","....."],
+  ":": [".....",".##..",".##..",".....",".##..",".##..","....."],
+  "/": ["....#","...#.","...#.","..#..",".#...",".#...","#...."],
+  "%": ["##..#","##.#.","...#.","..#..",".#...",".#.##","#..##"],
+  "°": [".##..","#..#.","#..#.",".##..",".....",".....","....."],
+  "±": ["..#..","..#..","#####","..#..","..#..",".....","#####"],
+  "+": [".....","..#..","..#..","#####","..#..","..#..","....."],
+  /* µ als Symbol mit Unterlängen-Strich; "Μ" ist das griechische Mu,
+     zu dem String.toUpperCase() das lateinische µ macht – beides gemappt. */
+  "µ": [".....",".....","#...#","#...#","#...#",".####","#...."],
+  "Μ": [".....",".....","#...#","#...#","#...#",".####","#...."],
+};
+
+/* Kleine Icon-Bitmaps (8x8 bzw. 11x8), '#' = Pixel an. */
+const ICONS = {
+  speaker_on: [
+    "....#..#",
+    "...##.#.",
+    "..###.#.",
+    "####..#.",
+    "####..#.",
+    "..###.#.",
+    "...##.#.",
+    "....#..#",
+  ],
+  speaker_off: [
+    "...#....",
+    "..##....",
+    ".###..#.",
+    "####.#..",
+    "####.#..",
+    ".###..#.",
+    "..##....",
+    "...#....",
+  ],
+  signal: [
+    "........",
+    "......##",
+    "......##",
+    "...##.##",
+    "...##.##",
+    "##.##.##",
+    "##.##.##",
+    "##.##.##",
+  ],
+  lock: [
+    "..####..",
+    ".#....#.",
+    ".#....#.",
+    "########",
+    "########",
+    "###..###",
+    "###..###",
+    "########",
+  ],
+};
+
+/* Rollen → mögliche Entity-Suffixe (deutsch zuerst, englischer Fallback). */
+const ROLES = {
+  cps:    ["_zahlrate", "_count_rate", "_cps"],
+  dose:   ["_dosisrate", "_dose_rate"],
+  acc:    ["_akkumulierte_dosis", "_accumulated_dose"],
+  batt:   ["_batterie", "_battery"],
+  temp:   ["_geratetemperatur", "_geraetetemperatur", "_device_temperature", "_temperatur"],
+  spec:   ["_spektrum_gesamtkennzahlen", "_spectrum_total_counts", "_spektrum"],
+  alarm1: ["_alarm_stufe_1", "_alarm_level_1"],
+  alarm2: ["_alarm_stufe_2", "_alarm_level_2"],
+};
+const SENSOR_ROLES = ["cps", "dose", "acc", "batt", "temp", "spec"];
+
+/** Zahl aus einem HA-State ziehen; unknown/unavailable → null. */
+function num(v) {
+  if (v === null || v === undefined) return null;
+  const s = String(v).toLowerCase();
+  if (s === "unknown" || s === "unavailable" || s === "none" || s === "") return null;
+  const n = parseFloat(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Prefix (inkl. Domäne, z. B. "sensor.treppe_...") eines Geräts finden. */
+function findPrefix(states) {
+  const counts = new Map();
+  for (const s of states) {
+    for (const role of Object.keys(ROLES)) {
+      for (const suf of ROLES[role]) {
+        if (s.entity_id.endsWith(suf)) {
+          const p = s.entity_id.slice(0, -suf.length);
+          counts.set(p, (counts.get(p) || 0) + 1);
+        }
+      }
+    }
+  }
+  let best = null, bestN = 0;
+  for (const [p, n] of counts) if (n > bestN) { best = p; bestN = n; }
+  return best;
+}
+
+/** Zu einer Rolle gehörige Entity aus einer State-Liste wählen. */
+function roleEntity(states, role) {
+  for (const suf of ROLES[role]) {
+    const hit = states.find((s) => s.entity_id.endsWith(suf));
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/** Aus gesammelten HA-States das Anzeige-Datenmodell bauen. */
+function buildData(states) {
+  const cpsS = roleEntity(states, "cps");
+  const doseS = roleEntity(states, "dose");
+  const accS = roleEntity(states, "acc");
+  const battS = roleEntity(states, "batt");
+  const tempS = roleEntity(states, "temp");
+  const specS = roleEntity(states, "spec");
+  const a1S = roleEntity(states, "alarm1");
+  const a2S = roleEntity(states, "alarm2");
+
+  const cps = num(cpsS && cpsS.state);
+  const dose = num(doseS && doseS.state);
+  if (cps === null && dose === null && !specS) {
+    throw new Error("Keine Messwerte gefunden – Entity-Präfix prüfen");
+  }
+
+  let spectrum = null;
+  if (specS) {
+    const counts = Array.isArray(specS.attributes.counts) ? specS.attributes.counts.map(num).filter((v) => v !== null && v >= 0) : [];
+    let total = num(specS.state);
+    if (total === null && counts.length) total = counts.reduce((a, b) => a + b, 0);
+    spectrum = {
+      counts,
+      total,
+      peakChannel: specS.attributes.peak_channel ?? null,
+      peakKeV: specS.attributes.peak_energy_keV ?? null,
+      live: specS.attributes.live_time_seconds ?? null,
+      cal: Array.isArray(specS.attributes.energy_calibration) ? specS.attributes.energy_calibration : null,
+    };
+  }
+
+  const any = states[0];
+  const attr = (name) => {
+    for (const s of states) if (s.attributes && s.attributes[name] !== undefined) return s.attributes[name];
+    return null;
+  };
+  let online = null;
+  for (const s of states) {
+    if (s.attributes && s.attributes.device_online !== undefined) { online = !!s.attributes.device_online; break; }
+  }
+
+  return {
+    cps,
+    dose,
+    doseUnit: (doseS && doseS.attributes.unit_of_measurement) || "µSv/h",
+    acc: num(accS && accS.state),
+    accUnit: (accS && accS.attributes.unit_of_measurement) || "µSv",
+    batt: num(battS && battS.state),
+    temp: num(tempS && tempS.state),
+    online, // true/false/null (unbekannt)
+    alarm1: a1S ? a1S.state === "on" : null,
+    alarm2: a2S ? a2S.state === "on" : null,
+    spectrum,
+    ident: {
+      name: attr("device_name"),
+      model: attr("model"),
+      firmware: attr("firmware"),
+      serial: attr("serial_number"),
+      bt: attr("bluetooth_address"),
+    },
+  };
+}
+
+/* -------------------------------------------------------------------------
+   Demo-Modus: simulierte Messwerte (Random-Walk + Gauss-Peaks im Spektrum)
+   ------------------------------------------------------------------------- */
+let demo = null;
+function demoInit() {
+  demo = { t: 0, walk: 0, cps: 24, acc: 0.42, batt: 87, temp: 21.3 };
+}
+function gauss(i, mu, sigma, amp) {
+  const d = i - mu;
+  return amp * Math.exp(-(d * d) / (2 * sigma * sigma));
+}
+function demoStep() {
+  if (!demo) demoInit();
+  demo.t += 1;
+  demo.walk += (Math.random() - 0.5) * 5;
+  demo.walk = Math.max(-18, Math.min(70, demo.walk));
+  demo.cps = Math.max(2, 24 + demo.walk + Math.sin(demo.t / 7) * 4);
+  demo.acc += (demo.cps * 0.005) / 720; // µSv pro Tick (ca. 5 s)
+  demo.batt = Math.max(3, demo.batt - 0.002);
+  demo.temp = 21.3 + Math.sin(demo.t / 40) * 1.2;
+}
+function demoSpectrum() {
+  const counts = [];
+  for (let i = 0; i < 128; i++) {
+    const v =
+      gauss(i, 28, 1.7, 430) +   // Cs-137, ~660 keV
+      gauss(i, 62, 2.3, 250) +   // K-40, ~1460 keV
+      gauss(i, 3, 1.4, 90) +     // niederenergetisch
+      gauss(i, 41, 13, 150) +    // Compton-ähnliche Verbreiterung
+      Math.floor(Math.random() * 4);
+    counts.push(Math.max(0, Math.round(v * (0.9 + Math.random() * 0.2))));
+  }
+  let peak = 0, peakCh = 0;
+  counts.forEach((c, i) => { if (c > peak) { peak = c; peakCh = i; } });
+  return {
+    counts,
+    total: counts.reduce((a, b) => a + b, 0),
+    peakChannel: peakCh,
+    peakKeV: Math.round(peakCh * 23.5),
+    live: 30,
+    cal: [0, 23.5, 0],
+  };
+}
+function demoData() {
+  demoStep();
+  const spec = demoSpectrum();
+  return {
+    cps: demo.cps,
+    dose: demo.cps * 0.005,
+    doseUnit: "µSv/h",
+    acc: demo.acc,
+    accUnit: "µSv",
+    batt: demo.batt,
+    temp: demo.temp,
+    online: true,
+    alarm1: demo.cps > 50,
+    alarm2: demo.cps > 80,
+    spectrum: spec,
+    ident: {
+      name: "RC-103 (Demo)", model: "RC-103", firmware: "4.15",
+      serial: "00430023-DEMO", bt: "52:43:06:70:21:7E",
+    },
+  };
+}
+
+/* ======================================================================= */
+/* Browser-Teil: Canvas-Rendering, HA-Abfrage, Einstellungen               */
+/* ======================================================================= */
+if (typeof window !== "undefined" && typeof document !== "undefined") {
+(function () {
+
+  const $ = (id) => document.getElementById(id);
+
+  /* ---- Konfiguration aus URL + localStorage ---- */
+  const P = new URLSearchParams(location.search);
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* egal */ } },
+    del(k) { try { localStorage.removeItem(k); } catch (e) { /* egal */ } },
+  };
+  function defaultOrigin() {
+    return location.protocol === "http:" || location.protocol === "https:" ? location.origin : "";
+  }
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const cfg = {
+    ha: (P.get("ha") || P.get("ha_url") || store.get("rcp.ha") || defaultOrigin()).replace(/\/+$/, ""),
+    token: P.get("token") || P.get("access_token") || store.get("rcp.token") || "",
+    prefix: P.get("entity") || P.get("prefix") || store.get("rcp.prefix") || "",
+    poll: clamp(parseInt(P.get("poll") || store.get("rcp.poll") || "5", 10) || 5, 2, 120),
+    demo: P.get("demo") === "1" || P.get("demo") === "true" || (!P.has("demo") && store.get("rcp.demo") === "1"),
+  };
+
+  let data = null;      // aktuell angezeigtes Datenmodell
+  let error = null;     // letzter Fehler (String) oder null
+  let lastUpdate = null;
+  let pollTimer = null;
+
+  /* ---- HA-API ---- */
+  async function apiGet(path) {
+    const res = await fetch(cfg.ha + path, { headers: { Authorization: "Bearer " + cfg.token } });
+    if (res.status === 401 || res.status === 403) throw new Error("Token abgelehnt (HTTP " + res.status + ")");
+    if (!res.ok) throw new Error("HTTP " + res.status + " – " + path);
+    return res.json();
+  }
+
+  /** Kandidaten-Entity-IDs zum Präfix parallel abrufen (nur existente). */
+  async function fetchByPrefix(prefix) {
+    const jobs = [];
+    const bare = prefix.replace(/^(sensor|binary_sensor)\./, ""); // Präfix ohne Domäne
+    const seen = new Set();
+    for (const role of Object.keys(ROLES)) {
+      for (const suf of ROLES[role]) {
+        for (const dom of ["sensor", "binary_sensor"]) {
+          const id = dom + "." + bare + suf;
+          if (!seen.has(id)) { seen.add(id); jobs.push({ role, suf, id }); }
+        }
+      }
+    }
+    const results = await Promise.allSettled(unique.map((j) => apiGet("/api/states/" + j.id)));
+    const states = [];
+    results.forEach((r, i) => {
+      if (r.status === "fulfilled") states.push(r.value);
+    });
+    return states;
+  }
+
+  async function refresh() {
+    if (cfg.demo) {
+      data = demoData();
+      error = null;
+      lastUpdate = new Date();
+      return;
+    }
+    if (!cfg.ha) { error = "Keine HA-URL konfiguriert (Zahnrad oben rechts)"; return; }
+    if (!cfg.token) { error = "Kein Token konfiguriert (Zahnrad oben rechts)"; return; }
+    try {
+      let states = null;
+      if (cfg.prefix) {
+        states = await fetchByPrefix(cfg.prefix);
+        const treffer = ["cps", "dose", "batt", "spec"].filter((r) => roleEntity(states, r)).length;
+        if (treffer < 3) states = null; // exakte Treffer zu dünn → Vollscan
+      }
+      if (!states) {
+        const all = await apiGet("/api/states");
+        const rc = all.filter((s) => /radiacode/i.test(s.entity_id));
+        if (!rc.length) throw new Error("Keine radiacode-Entities in HA gefunden");
+        if (!cfg.prefix) {
+          cfg.prefix = findPrefix(rc);
+          store.set("rcp.prefix", cfg.prefix);
+        }
+        // Präfix ohne Domäne vergleichen, damit auch binary_sensor-Entities
+        // (Alarm-Status) gefunden werden.
+        const bare = cfg.prefix.replace(/^(sensor|binary_sensor)\./, "");
+        states = rc.filter((s) => s.entity_id.includes(bare));
+      }
+      data = buildData(states);
+      error = null;
+      lastUpdate = new Date();
+    } catch (e) {
+      error = e && e.message ? e.message : String(e);
+    }
+  }
+
+  /* ---- LCD-Rendering (Canvas, Pixel-Look) ---- */
+  const LCD_W = 208, LCD_H = 78;          // Logikgröße in LCD-Pixeln
+  const ON = "#26331e";                     // leuchtendes Pixel (dunkel auf grün)
+  const GHOST = "rgba(38,51,30,0.13)";      // inaktive Pixel (Geister-Segmente)
+
+  function drawGlyph(ctx, glyph, x, y, s, color) {
+    ctx.fillStyle = color;
+    for (let r = 0; r < 7; r++) {
+      const row = glyph[r];
+      let c = 0;
+      while (c < 5) {
+        if (row[c] === "#") {
+          let c2 = c;
+          while (c2 < 5 && row[c2] === "#") c2++;
+          ctx.fillRect(x + c * s, y + r * s, (c2 - c) * s, s);
+          c = c2;
+        } else c++;
+      }
+    }
+  }
+
+  function drawText(ctx, text, x, y, s, color) {
+    text = String(text).toUpperCase();
+    let cx = x;
+    for (const ch of text) {
+      const g = FONT[ch] || FONT[" "];
+      drawGlyph(ctx, g, cx, y, s, color);
+      cx += 6 * s;
+    }
+    return cx - 2 * s; // rechte Kante
+  }
+
+  function textWidth(text, s) {
+    return String(text).length * 6 * s - 2 * s;
+  }
+
+  function drawIcon(ctx, icon, x, y, s, color) {
+    ctx.fillStyle = color;
+    for (let r = 0; r < icon.length; r++) {
+      for (let c = 0; c < icon[r].length; c++) {
+        if (icon[r][c] === "#") ctx.fillRect(x + c * s, y + r * s, s, s);
+      }
+    }
+  }
+
+  function fmtBig(v) {
+    if (v === null) return "-----";
+    if (v >= 9999) return "9999+";
+    if (v >= 100) return String(Math.round(v));
+    return v.toFixed(1);
+  }
+
+  function fmtUnc(total) {
+    if (!total || total <= 0) return null;
+    const u = 100 / Math.sqrt(total);
+    return (u >= 10 ? u.toFixed(0) : u >= 1 ? u.toFixed(1) : u.toFixed(2)) + "%";
+  }
+
+  function renderLCD() {
+    const canvas = $("lcd");
+    const parent = canvas.parentElement;
+    const dpr = window.devicePixelRatio || 1;
+    const cssW = parent.clientWidth - 28; // bezel-Padding
+    if (cssW <= 0) return;
+    const u = Math.max(1, Math.floor((cssW * dpr) / LCD_W));
+    canvas.width = LCD_W * u;
+    canvas.height = LCD_H * u;
+    canvas.style.height = (canvas.height / dpr) + "px";
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
+
+    // Hintergrund
+    ctx.fillStyle = "#9db868";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const R = (x, y, w, h, color) => { ctx.fillStyle = color; ctx.fillRect(Math.round(x * u), Math.round(y * u), Math.round(w * u), Math.round(h * u)); };
+    const T = (txt, x, y, s, color) => drawText(ctx, txt, x * u, y * u, s * u, color || ON);
+    const TW = (txt, s) => textWidth(txt, s); // Breite in LCD-Einheiten
+
+    const d = data;
+    const sleeping = d && d.online === false;
+    const blink = (Date.now() % 1000) < 500;
+
+    if (!d && error) {
+      // Fehlerbild
+      T("FEHLER", (LCD_W - textWidth("FEHLER", 3)) / 2, 26, 3);
+      T("KONFIGURATION FEHLT", (LCD_W - textWidth("KONFIGURATION FEHLT", 1)) / 2, 56, 1);
+      R(0, 0, LCD_W, LCD_H, "rgba(157,184,104,0.35)");
+      return;
+    }
+    if (!d) {
+      T("LADE", (LCD_W - textWidth("LADE", 2)) / 2, 32, 2);
+      return;
+    }
+
+    /* Kopfzeile: Uhrzeit, Temperatur, Icons, Batterie */
+    const now = new Date();
+    const hhmm = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
+    T(hhmm, 5, 4, 1);
+    if (d.temp !== null) T(Math.round(d.temp) + "°C", 42, 4, 1);
+
+    // Rechte Icon-Gruppe (rechtsbündig): Batterie+%, Schloss, Signal, Lautsprecher
+    const battTxt = d.batt !== null ? Math.round(d.batt) + "%" : "";
+    const battTxtW = battTxt ? TW(battTxt, 1) + 3 : 0;
+    let ix = LCD_W - 5 - battTxtW - 11;            // Batterie-Icon
+    const iconY = 3;
+    // Batterie (11x8, Füllung nach Ladestand)
+    R(ix, iconY, 10, 8, ON);                        // Rahmen
+    R(ix + 1, iconY + 1, 8, 6, "#9db868");
+    R(ix + 10, iconY + 3, 1, 2, ON);                // Pluspol
+    if (d.batt !== null) {
+      const fill = Math.round(clamp(d.batt, 0, 100) / 100 * 8);
+      if (fill > 0) R(ix + 1, iconY + 1, fill, 6, ON);
+    }
+    if (battTxt) T(battTxt, ix + 14, iconY + 1, 1);
+    ix -= 4 + 8;
+    drawIcon(ctx, ICONS.lock, ix * u, iconY * u, u, ON); // Schloss (Deko wie am Gerät)
+    ix -= 4 + 8;
+    if (sleeping) {
+      T("ZZ", ix, iconY + 1, 1);                     // schläft
+    } else {
+      drawIcon(ctx, ICONS.signal, ix * u, iconY * u, u, ON);
+    }
+    ix -= 4 + 8;
+    drawIcon(ctx, d.alarm1 && blink ? ICONS.speaker_on : ICONS.speaker_off, ix * u, iconY * u, u, ON);
+
+    /* Große Zählrate (CPS) als 5x7-Matrix, Scale 4 */
+    const S = 4, bigY = 17, bigX = 6;
+    const big = fmtBig(d.cps);
+    // Geister-Raster (alle Segmente schwach sichtbar)
+    for (let i = 0; i < big.length; i++) {
+      for (let r = 0; r < 7; r++) {
+        for (let c = 0; c < 5; c++) {
+          R(bigX + (i * 6 + c) * S, bigY + r * S, S, S, GHOST);
+        }
+      }
+    }
+    drawText(ctx, big, bigX * u, bigY * u, S * u, ON);
+    const bigEnd = bigX + big.length * 6 * S;
+
+    // CPS + Unsicherheit rechts neben der Zahl
+    const midX = Math.min(bigEnd + 6, LCD_W - 56);
+    T("CPS", midX, bigY + 1, 2);
+    const unc = d.spectrum ? fmtUnc(d.spectrum.total) : null;
+    if (unc) T("±" + unc, midX, bigY + 20, 1);
+    if (d.alarm2) T("ALARM 2", midX, bigY + 28, 1, blink ? ON : GHOST);
+
+    /* Batterie-Balken rechts (5 Segmente, wie im YAML-Nachbau) */
+    const barX = LCD_W - 20, barY = bigY, cell = 5, gap = 1;
+    const filled = d.batt !== null ? Math.round(clamp(d.batt, 0, 100) / 20) : 0;
+    for (let r = 0; r < 5; r++) {
+      const y = barY + (4 - r) * (cell + gap);
+      R(barX, y, cell + 2, cell, GHOST);
+      if (r < filled) R(barX, y, cell + 2, cell, ON);
+    }
+
+    /* Fußzeile: Dosisrate + akkumulierte Dosis */
+    const doseTxt = "DOSIS " + (d.dose !== null ? d.dose.toFixed(3) : "-") + " " + d.doseUnit;
+    T(doseTxt, 5, 62, 1);
+    if (d.acc !== null) {
+      const accTxt = "AKK " + d.acc.toFixed(2) + " " + d.accUnit;
+      T(accTxt, LCD_W - 5 - TW(accTxt, 1), 62, 1);
+    }
+    if (cfg.demo) T("DEMO", LCD_W / 2 - TW("DEMO", 1) / 2, 4, 1);
+
+    // Schlaf => Display abdunkeln, Werte bleiben sichtbar
+    if (sleeping) R(0, 0, LCD_W, LCD_H, "rgba(157,184,104,0.38)");
+  }
+
+  /* ---- Spektrum-Rendering ---- */
+  function niceStep(raw) {
+    const p = Math.pow(10, Math.floor(Math.log10(raw)));
+    const m = raw / p;
+    return (m >= 5 ? 5 : m >= 2 ? 2 : 1) * p;
+  }
+
+  function renderSpectrum() {
+    const canvas = $("spec");
+    const dpr = window.devicePixelRatio || 1;
+    const cssW = canvas.clientWidth || 880;
+    const cssH = 170;
+    canvas.width = cssW * dpr;
+    canvas.height = cssH * dpr;
+    const ctx = canvas.getContext("2d");
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    const info = $("spec-info");
+    const spec = data && data.spectrum;
+    const muted = getComputedStyle(document.documentElement).getPropertyValue("--muted").trim() || "#888";
+
+    if (!spec || !spec.counts || !spec.counts.length) {
+      ctx.fillStyle = muted;
+      ctx.font = "12px ui-monospace, Menlo, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("Noch kein Spektrum empfangen – Gerät schläft oder ist inaktiv.", cssW / 2, cssH / 2);
+      info.textContent = "–";
+      return;
+    }
+
+    const counts = spec.counts, n = counts.length;
+    let max = 1;
+    for (const c of counts) if (c > max) max = c;
+
+    const mL = 8, mR = 8, mT = 14, mB = 24;
+    const cw = cssW - mL - mR, chH = cssH - mT - mB;
+    const barW = Math.max(1, Math.floor(cw / n) - 1);
+
+    // Farbverlauf nach Intensität (grün → gelb → orange → rot)
+    const stops = [[47, 107, 60], [111, 174, 78], [232, 197, 71], [224, 122, 47], [214, 69, 69]];
+    function ramp(t) {
+      t = clamp(t, 0, 1) * (stops.length - 1);
+      const i = Math.min(stops.length - 2, Math.floor(t));
+      const f = t - i;
+      const a = stops[i], b = stops[i + 1];
+      return "rgb(" + a.map((v, k) => Math.round(v + (b[k] - v) * f)).join(",") + ")";
+    }
+
+    // Basislinie
+    ctx.fillStyle = "rgba(128,128,128,0.25)";
+    ctx.fillRect(mL, mT + chH, cw, 1);
+
+    for (let i = 0; i < n; i++) {
+      const c = counts[i];
+      if (c <= 0) continue;
+      const h = Math.sqrt(c / max) * chH; // √-Skala wie im YAML-Nachbau
+      ctx.fillStyle = ramp(c / max);
+      ctx.fillRect(mL + Math.round(i * cw / n), mT + chH - h, barW, h);
+    }
+
+    // Peak-Markierung
+    if (spec.peakChannel !== null && spec.peakChannel >= 0 && spec.peakChannel < n) {
+      const px = mL + Math.round(spec.peakChannel * cw / n) + barW / 2;
+      ctx.strokeStyle = "rgba(255,255,255,0.75)";
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(px, mT);
+      ctx.lineTo(px, mT + chH);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "#fff";
+      ctx.font = "11px ui-monospace, Menlo, monospace";
+      ctx.textAlign = px > cssW - 90 ? "right" : "left";
+      ctx.fillText((spec.peakKeV !== null ? spec.peakKeV + " keV" : "Peak"), px + (px > cssW - 90 ? -4 : 4), mT + 10);
+    }
+
+    // Energie-Achse (Kalibrierung E = a0 + a1·ch + a2·ch²)
+    const cal = spec.cal && spec.cal.length === 3 ? spec.cal : [0, 23.5, 0];
+    const energy = (ch) => cal[0] + cal[1] * ch + cal[2] * ch * ch;
+    const eMax = energy(n - 1);
+    const step = niceStep(eMax / 5);
+    ctx.fillStyle = muted;
+    ctx.strokeStyle = "rgba(128,128,128,0.4)";
+    ctx.font = "10px ui-monospace, Menlo, monospace";
+    ctx.textAlign = "center";
+    for (let e = step; e <= eMax; e += step) {
+      // nächsten Kanal zu Energie e suchen
+      let bestCh = 0, bestD = Infinity;
+      for (let ch = 0; ch < n; ch++) {
+        const dd = Math.abs(energy(ch) - e);
+        if (dd < bestD) { bestD = dd; bestCh = ch; }
+      }
+      const x = mL + Math.round(bestCh * cw / n) + barW / 2;
+      ctx.beginPath();
+      ctx.moveTo(x, mT + chH + 1);
+      ctx.lineTo(x, mT + chH + 5);
+      ctx.stroke();
+      ctx.fillText(String(Math.round(e)), x, mT + chH + 16);
+    }
+    ctx.textAlign = "right";
+    ctx.fillText("keV", cssW - mR, mT + chH + 16);
+
+    // Kopfzeilen-Info
+    const parts = [];
+    if (spec.total !== null) parts.push("Σ " + spec.total + " Counts");
+    if (spec.live !== null) parts.push("Live " + spec.live + " s");
+    if (spec.peakChannel !== null) {
+      parts.push("Peak K" + spec.peakChannel + (spec.peakKeV !== null ? " · " + spec.peakKeV + " keV" : ""));
+    }
+    info.textContent = parts.join(" · ") || "–";
+  }
+
+  /* ---- Identitätskarte + Statuszeile ---- */
+  function renderIdent() {
+    const dl = $("ident");
+    const i = (data && data.ident) || {};
+    const rows = [
+      ["Name", i.name],
+      ["Modell", i.model],
+      ["Firmware", i.firmware],
+      ["Serien-Nr.", i.serial],
+      ["Bluetooth", i.bt],
+      ["Verbindung", data ? (data.online === false ? "schläft (letzte Werte sichtbar)" : data.online === true ? "online" : "unbekannt") : "–"],
+      ["Alarm 1 / 2", data && data.alarm1 !== null ? ((data.alarm1 ? "AN" : "aus") + " / " + (data.alarm2 ? "AN" : "aus")) : "–"],
+      ["Akkumulierte Dosis", data && data.acc !== null ? data.acc.toFixed(3) + " " + data.accUnit : "–"],
+    ];
+    dl.innerHTML = rows.map(([k, v]) =>
+      '<div class="row"><dt>' + k + "</dt><dd>" + (v === null || v === undefined || v === "" ? "—" : String(v)) + "</dd></div>"
+    ).join("");
+  }
+
+  function renderStatus() {
+    const el = $("status");
+    const bits = [];
+    if (lastUpdate) bits.push("Aktualisiert " + lastUpdate.toLocaleTimeString());
+    bits.push("Präfix: " + (cfg.prefix || "–"));
+    bits.push("Intervall: " + cfg.poll + " s");
+    if (cfg.demo) bits.push("Demo-Modus");
+    el.innerHTML = bits.map((b) => "<span>" + b + "</span>").join("") +
+      (error ? '<span class="err">⚠ ' + error + "</span>" : "");
+  }
+
+  function renderAll() {
+    renderLCD();
+    renderSpectrum();
+    renderIdent();
+    renderStatus();
+  }
+
+  /* ---- Einstellungen (Zahnrad-Panel) ---- */
+  function openCfg() {
+    $("cfg-ha").value = cfg.ha;
+    $("cfg-token").value = cfg.token;
+    $("cfg-prefix").value = cfg.prefix;
+    $("cfg-poll").value = cfg.poll;
+    $("cfg-demo").checked = cfg.demo;
+    $("cfg").classList.toggle("hidden");
+  }
+  $("gear").addEventListener("click", openCfg);
+  $("cfg-save").addEventListener("click", () => {
+    store.set("rcp.ha", $("cfg-ha").value.trim().replace(/\/+$/, ""));
+    store.set("rcp.token", $("cfg-token").value.trim());
+    store.set("rcp.prefix", $("cfg-prefix").value.trim());
+    store.set("rcp.poll", String(clamp(parseInt($("cfg-poll").value, 10) || 5, 2, 120)));
+    store.set("rcp.demo", $("cfg-demo").checked ? "1" : "0");
+    location.reload();
+  });
+  $("cfg-clear").addEventListener("click", () => {
+    ["rcp.ha", "rcp.token", "rcp.prefix", "rcp.poll", "rcp.demo"].forEach(store.del);
+    location.reload();
+  });
+
+  /* ---- Start ---- */
+  if (cfg.demo) demoInit();
+  refresh();
+  pollTimer = setInterval(refresh, cfg.poll * 1000);
+  setInterval(renderAll, 1000); // Uhr, Blink-Icons, Demo
+  window.addEventListener("resize", renderAll);
+  renderAll();
+
+})();
+}
+
+/* Test-Anbindung (Node): reine Funktionen exportieren. */
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { FONT, ICONS, ROLES, num, findPrefix, roleEntity, buildData, demoInit, demoStep, demoData };
+}
+</script>
+</body>
+</html>

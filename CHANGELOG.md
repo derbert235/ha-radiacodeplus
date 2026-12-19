@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **HTML-Display `www/radiacode_display.html`:** selbstständige Seite mit
+  Nachbau des RC-10x-LCDs (echte Pixel-Matrix auf Canvas, Geister-Segmente,
+  Schlaf-Dimming, Alarm-Blinken), 128-Kanal-Spektrum mit Energie-Achse in keV
+  und Peak-Markierung sowie Geräte-Identitätskarte. Live-Werte per
+  HA-REST-API (Long-Lived-Token), automatische Entity-Erkennung (deutsche
+  und englische Namen), Demo-Modus `?demo=1`, Einstellungen per Zahnrad
+  (localStorage). Einbindung als einfache iframe-Karte
+  (`examples/radiacode_display_card.yaml`).
+
 ## 0.5.0
 
 - **Batterie-Sensor:** Aufbauend auf der DATA_BUF-Entwässerung aus 0.4.2: Der

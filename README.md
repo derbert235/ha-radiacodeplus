@@ -89,6 +89,34 @@ als 16 × 8 LED-Matrix und eine **Identitätskarte** mit Name, Modell, Firmware,
 Seriennummer und Bluetooth-Adresse des Detektors. Einfach als Rohkonfiguration (YAML) in ein Lovelace-Dashboard
 kopieren und die Entity-IDs an den eigenen Gerätenamen anpassen.
 
+### Variante: HTML-Seite (einfache iframe-Karte)
+
+`www/radiacode_display.html` ist derselbe LCD-Nachbau als **selbstständige
+HTML-Seite**: echte Pixel-Matrix auf Canvas (statt Emoji-Blöcken), Geister-
+Segmente wie auf einem echten LCD, Spektrum mit Energie-Achse (keV) und
+Peak-Markierung, Geräte-Identität und Schlaf-Erkennung (Werte bleiben beim
+Schlafen des Geräts sichtbar, Display dimmt). Die Seite holt die Werte per
+REST-API aus Home Assistant und wird als **ganz einfache iframe-Karte**
+eingebunden – keine Jinja-Template-Logik:
+
+1. `www/radiacode_display.html` nach `<HA-Config>/www/` kopieren.
+2. Long-Lived-Token erstellen (Benutzerprofil → Sicherheit →
+   „Token für langjährigen Zugriff“).
+3. Karte einfügen (siehe `examples/radiacode_display_card.yaml`):
+
+   ```yaml
+   type: iframe
+   url: >-
+     /local/radiacode_display.html?entity=treppe_radiacode_103_rc_103_008574&token=DEIN_TOKEN
+   aspect_ratio: 95%
+   ```
+
+Ohne `entity=` durchsucht die Seite automatisch alle `radiacode`-Entities
+(deutsche und englische Entity-Namen werden erkannt). Ohne HA-Verbindung
+lässt sich die Seite im Browser mit `?demo=1` in einem Demo-Modus mit
+simulierten Messwerten anschauen; URL, Token, Präfix und Intervall lassen
+sich auch über das Zahnrad-Symbol in der Seite speichern (localStorage).
+
 ## Entwicklung & GitHub
 
 Repository: **https://github.com/derbert235/ha-radiacodeplus**
