@@ -89,6 +89,27 @@ als 16 × 8 LED-Matrix und eine **Identitätskarte** mit Name, Modell, Firmware,
 Seriennummer und Bluetooth-Adresse des Detektors. Einfach als Rohkonfiguration (YAML) in ein Lovelace-Dashboard
 kopieren und die Entity-IDs an den eigenen Gerätenamen anpassen.
 
+### Variante: Lovelace-Karte (JS)
+
+`www/radiacode-display-card.js` ist derselbe LCD-Nachbau als **echte
+Lovelace-Karte** (Custom Element): Sie liest `hass.states` direkt – kein
+Token, kein Polling, keine iframe-Hacks – und erkennt die RadiaCode-Entities
+automatisch (deutsche und englische Entity-Namen). Installation:
+
+1. `www/radiacode-display-card.js` nach `<HA-Config>/www/` kopieren.
+2. Dashboard bearbeiten → Ressourcen → „JavaScript-Modul“ hinzufügen:
+   `/local/radiacode-display-card.js`
+3. Karte einfügen (siehe `examples/radiacode_display_card.yaml`):
+
+   ```yaml
+   type: custom:radiacode-display-card
+   entity: treppe_radiacode_103_rc_103_008574  # optional (Auto-Erkennung)
+   title: Treppe                                # optional
+   ```
+
+Mit `spectrum: false` bzw. `ident: false` lassen sich die unteren Panels
+ausblenden. Schlaf- und Alarm-Zustand übernimmt die Karte automatisch.
+
 ### Variante: HTML-Seite (einfache iframe-Karte)
 
 `www/radiacode_display.html` ist derselbe LCD-Nachbau als **selbstständige

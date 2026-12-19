@@ -10,6 +10,10 @@
   und englische Namen), Demo-Modus `?demo=1`, Einstellungen per Zahnrad
   (localStorage). Einbindung als einfache iframe-Karte
   (`examples/radiacode_display_card.yaml`).
+- **Lovelace-Karte `www/radiacode-display-card.js`:** derselbe LCD-Nachbau
+  als echte Custom-Card; liest `hass.states` direkt (kein Token, kein
+  Polling), automatische Entity-Erkennung, optionale Panels
+  `spectrum`/`ident`, Schlaf- und Alarm-Zustand aus den Entities.
 
 ## 0.5.0
 

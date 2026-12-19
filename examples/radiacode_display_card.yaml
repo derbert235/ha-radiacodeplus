@@ -1,34 +1,22 @@
-# Einfache Karte für das HTML-Display (www/radiacode_display.html)
+# Lovelace-Karte für den LCD-Nachbau (www/radiacode-display-card.js)
 #
-# Der Nachbau des Original-Displays als HTML-Seite – eingebunden als ganz
-# einfache iframe-Karte, ohne Jinja-Schleifen und ohne komplexe Kartenlogik.
-#
-# Vorbereitung:
-#   1. www/radiacode_display.html nach <HA-Config>/www/radiacode_display.html
-#      kopieren.
-#   2. Long-Lived-Token erstellen: HA-Benutzerprofil → Sicherheit →
-#      „Token für langjährigen Zugriff“ erstellen.
-#      (Tipp: einen eigenen, möglichst rechtearmen HA-Benutzer dafür anlegen –
-#      der Token steht ja sichtbar in der Karten-Konfiguration.)
-#   3. Das Entity-Präfix anpassen (Gerät → Entities; Beispiel unten:
-#      Gerät „RadiaCode-103“ im Bereich „Treppe“). Ohne ?entity=... sucht die
-#      Seite die RadiaCode-Entities automatisch in HA.
-#
-# Einbinden: Lovelace → Dashboard bearbeiten → „Rohkonfiguration (YAML)“.
+# 1. www/radiacode-display-card.js nach <HA-Config>/www/ kopieren.
+# 2. Dashboard → bearbeiten → Ressourcen → „JavaScript-Modul“ hinzufügen:
+#      /local/radiacode-display-card.js
+# 3. Diese Karte einfügen (Rohkonfiguration):
 
-type: iframe
-url: >-
-  /local/radiacode_display.html?entity=treppe_radiacode_103_rc_103_008574&token=HIER_DEIN_TOKEN
-aspect_ratio: 95%
+type: custom:radiacode-display-card
+entity: treppe_radiacode_103_rc_103_008574  # optional; weglassen = Auto-Erkennung
+title: Treppe                                # optional; Überschrift unter dem LCD
+spectrum: true                               # optional; Spektrum-Panel (Standard: true)
+ident: true                                  # optional; Geräte-Identität (Standard: true)
 
-# Weitere URL-Parameter (optional, auch combination möglich):
-#   ha=      Basis-URL der HA-Instanz (Standard: gleicher Origin, z. B. bei
-#            Einbindung über /local/... nicht nötig)
-#   poll=    Abfrageintervall in Sekunden (Standard 5)
-#   demo=1   Demo-Modus mit simulierten Messwerten (auch direkt im Browser
-#            öffnenbar, z. B. file:///.../radiacode_display.html?demo=1)
+# Die Karte liest hass.states direkt – kein Token, kein Polling, keine
+# iframe-Karte. Die RadiaCode-Entities werden automatisch erkannt (deutsche
+# und englische Entity-Namen); mit `entity:` lässt sich das Gerät fest
+# vorgeben. Sleep- und Alarm-Zustand (Gerät schläft / Alarm Stufe 1+2)
+# werden aus den Attributen bzw. Binary-Sensoren übernommen.
 #
-# Alternativ: Einstellungen (HA-URL, Token, Präfix, Intervall, Demo) direkt
-# über das Zahnrad-Symbol oben rechts in der Seite setzen – die Seite merkt
-# sich alles im Browser (localStorage), dann muss der Token nicht in die
-# Karten-Konfiguration.
+# Alternative ohne JS-Ressource: die selbstständige HTML-Seite
+# www/radiacode_display.html als einfache iframe-Karte einbinden
+# (siehe README, Abschnitt „Variante: HTML-Seite“).
